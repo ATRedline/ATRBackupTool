@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.DataProtection;
 using Newtonsoft.Json;
+using System.Reflection;
 using System.Text;
 using YD.Backup.Services.Helpers;
 using YD.Backup.Services.Models;
@@ -12,7 +13,7 @@ namespace YD.Backup.Services.Services
     public static class SettingsService
     {
         private static readonly IDataProtector _dataProtector;
-        private static readonly string _configPath = $"data{Path.DirectorySeparatorChar}config.json";
+        private static readonly string _configPath = $"{Path.GetDirectoryName(Assembly.GetEntryAssembly()!.Location)}{Path.DirectorySeparatorChar}data{Path.DirectorySeparatorChar}config.json";
 
         public static bool IsCompleted => IsCompletedInternal();
         public static bool IsCredentialsCompleted => IsCredentialsCompletedInternal();
@@ -88,7 +89,7 @@ namespace YD.Backup.Services.Services
         /// <summary>
         /// Сохраняет json-строку эксепшна в настройках приложения
         /// </summary>
-        public static void LogLastException(Exception ex)
+        public static void LogLastException(Exception ex, bool isFrontException)
         {
             AppSettings.LastExceptionJson = JsonConvert.SerializeObject(ex);
 

@@ -4,7 +4,6 @@ using ModernWpf;
 using Newtonsoft.Json;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -973,7 +972,9 @@ namespace BackupTool
                     }
                 }
 
-                ShowMessageBoxSafe($"Непредвиденная ошибка:\n{exception.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                SettingsService.LogLastException(exception, isFrontException: true);
+
+                ShowMessageBoxSafe($"Произошла непредвиденная ошибка.\nВероятно, структура файлов или папок изменилась в процессе клонирования,\nили возникли проблемы с сетью. Полный лог сохранён в config-файле", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {

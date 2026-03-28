@@ -35,7 +35,10 @@ namespace YD.Backup.Services.Services
         public string TryGetUploadSpeedString()
         {
             if (_speedBytesPerSecond is null)
-                return "Ожидание...";
+                return "Подготовка...";
+
+            if (_speedBytesPerSecond == 0)
+                return "Обработка данных...";
 
             var unitString = "Kbps";
             var speedPerSecond = _speedBytesPerSecond / 1024;
@@ -183,18 +186,22 @@ namespace YD.Backup.Services.Services
 
                     foreach (var folder in SettingsService.AppSettings.FoldersToBackup)
                     {
-                        var folderOnLocalDiskData = await GetLocalFolderContent(folder.LocalPath);
+                        var folderOnLocalDiskData = await GetLocalFolderContent(folder.LocalPath, cancellationToken);
+
+                        if (cancellationToken.IsCancellationRequested)
+                            break;
+
                         var folderOnServerPath = $"{BackupDirectoryName}/{folder.NameOnServer}";
                         var folderOnYDiskData = await GetFolderOnServerContentOrCreateNew(diskApi, folderOnServerPath, cancellationToken);
+
+                        if (cancellationToken.IsCancellationRequested)
+                            break;
 
                         var filesAndFoldersToRemoveFromYDisk = GetFilesToRemove(folderOnLocalDiskData, folderOnYDiskData);
 
                         rootDirectoryPathRecord.InternalItems.Add(folderOnYDiskData);
                         foldersToRemove.AddRange(filesAndFoldersToRemoveFromYDisk.FoldersToRemove);
                         filesForRemove.AddRange(filesAndFoldersToRemoveFromYDisk.FilesToRemove.Select(x => new FileToRemoveRecord { Folder = folder, FoundedDate = DateTime.Now, PathRecord = x }));
-
-                        if (cancellationToken.IsCancellationRequested)
-                            break;
                     }
 
                     if (cancellationToken.IsCancellationRequested)
@@ -325,7 +332,11 @@ namespace YD.Backup.Services.Services
                 return;
 
             var folderOnServerPath = $"{BackupDirectoryName}/{folder.NameOnServer}";
-            var folderOnLocalDiskData = await GetLocalFolderContent(folder.LocalPath);
+            var folderOnLocalDiskData = await GetLocalFolderContent(folder.LocalPath, cancellationToken);
+
+            if (cancellationToken.IsCancellationRequested)
+                return;
+
             var folderOnYDiskData = await GetFolderOnServerContentOrCreateNew(diskApi, folderOnServerPath, cancellationToken);
 
             if (cancellationToken.IsCancellationRequested)
@@ -729,7 +740,7 @@ namespace YD.Backup.Services.Services
         /// <summary>
         /// Получает содержимое дирректории на локальном диске
         /// </summary>
-        private async static Task<PathRecord> GetLocalFolderContent(string path)
+        private async static Task<PathRecord> GetLocalFolderContent(string path, CancellationToken cancellationToken)
         {
             var folderName = path.Split(Path.DirectorySeparatorChar).Last();
             var result = new PathRecord
@@ -756,6 +767,9 @@ namespace YD.Backup.Services.Services
                 var internalItems = group.Select(x => x.Skip(1).ToArray()).ToArray();
 
                 currentRecord.InternalItems ??= [];
+
+                if (cancellationToken.IsCancellationRequested)
+                    return;
 
                 if (internalItems.Length is 1 && internalItems.First().Length is 0)
                 {
@@ -797,7 +811,13 @@ namespace YD.Backup.Services.Services
                             Type = ResourceTypeEnum.File,
                             Md5 = SettingsService.AppSettings.UseMd5ToCompare ? await CalculateMD5(fileInfo.FullName) : string.Empty,
                         });
+
+                        if (cancellationToken.IsCancellationRequested)
+                            break;
                     }
+
+                    if (cancellationToken.IsCancellationRequested)
+                        return;
 
                     internalItems = [.. internalItems.Where(x => !files.Contains(x))];
 
@@ -805,7 +825,7 @@ namespace YD.Backup.Services.Services
 
                     foreach (var groupInternal in internalItemsGroupped)
                     {
-                        ProcessPathsGroup(groupInternal, folderRecord);
+                        await ProcessPathsGroup(groupInternal, folderRecord);
                     }
                 }
             }
@@ -931,7 +951,7 @@ namespace YD.Backup.Services.Services
             {
                 var code = yApiException.StatusCode;
 
-                SettingsService.LogLastException(yApiException);
+                SettingsService.LogLastException(yApiException, isFrontException: false);
 
                 switch (code)
                 {
@@ -958,7 +978,7 @@ namespace YD.Backup.Services.Services
             }
             else
             {
-                SettingsService.LogLastException(exception);
+                SettingsService.LogLastException(exception, isFrontException: false);
 
                 throw new WorkflowException(ExceptionTypeEnum.UnknownException, exception.Message, exception);
             }
