@@ -11,13 +11,13 @@ namespace YD.Backup.Services.Services
     /// </summary>
     public static class SettingsService
     {
-        private static IDataProtector _dataProtector;
+        private static readonly IDataProtector _dataProtector;
         private static readonly string _configPath = $"data{Path.DirectorySeparatorChar}config.json";
 
         public static bool IsCompleted => IsCompletedInternal();
         public static bool IsCredentialsCompleted => IsCredentialsCompletedInternal();
 
-        public static AppSettingsModel AppSettings { get; set; }
+        public static AppSettingsModel AppSettings { get; private set; }
 
         static SettingsService()
         {
@@ -49,6 +49,8 @@ namespace YD.Backup.Services.Services
                 Directory.CreateDirectory("data");
 
                 AppSettings = CreateEmptySettingsModel();
+
+                SaveSettings();
             }
         }
 

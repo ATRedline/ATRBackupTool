@@ -29,19 +29,18 @@ namespace BackupTool
     {
         private static readonly Mutex mutex = new(true, "ATRBackupTool");
 
-        private const string _appNameForRegistry = "YDBackup";
+        private const string _appNameForRegistry = "ATRBackupTool";
         private const string _deviceNameDecsrition = "Имя устройства";
         private const string _foldersToBackupDescription = "Каталоги подлежащие клонированию";
         private const string _clientIdDecsrition = "ClientId (Яндекс) для получения OAuth-ключа";
 
-        private Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+        private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
 
         private bool _isBackupProcessInProgress = false;
         private bool _isRemoveProcessInProgress = false;
         private bool _isManualRemoveProcessInProgress = false;
         private bool _isAddBackupFolderButtonBlockedByAdding = false;
         private bool _isProcessWasTerminatedUponOpenSettingsWindow = false;
-        private bool _isAddBackupFolderButtonBlockedByIncompletedData = false;
 
         private Guid? _refreshOperationGuid = null;
         private readonly BackupService _backupService = new();
@@ -61,6 +60,7 @@ namespace BackupTool
 
             var appSettings = SettingsService.AppSettings;
 
+            SpeedIndicator.Visibility = Visibility.Collapsed;
             ExecuteWithWindows_Checkbox.IsChecked = GetAutoStartValue();
             ClientId_TextBox.Text = appSettings.ClientId ?? string.Empty;
             DirectoriesToBackup.ItemsSource = appSettings.FoldersToBackup!;
@@ -68,7 +68,9 @@ namespace BackupTool
             DirectoriesOrFilesToExclude.ItemsSource = appSettings.FoldersAndFilesToExclude!;
             BackupEveryDay_Checkbox.IsChecked = !SettingsService.AppSettings.IsBackupWeekly;
             BackupEveryWeek_Checkbox.IsChecked = SettingsService.AppSettings.IsBackupWeekly;
+            UseMd5ToCompareFiles_Checkbox.IsChecked = SettingsService.AppSettings.UseMd5ToCompare;
             TryTrackFileRelocation_Checkbox.IsChecked = SettingsService.AppSettings.TryTrackFileRelocation;
+            UseMd5ToCompareFiles_Checkbox.IsEnabled = SettingsService.AppSettings.TryTrackFileRelocation is true;
 
             SetThemeSelectorValues();
 
@@ -77,12 +79,12 @@ namespace BackupTool
             Closing += OnClosing;
             MainGrid.Loaded += MainGrid_Loaded;
             Deactivated += MainWindow_Deactivated;
-            SpeedIndicator.Visibility = Visibility.Collapsed;
             BackupEveryDay_Checkbox.Click += BackupDaily_Checkbox_Click;
             ClientId_TextBox.TextChanged += ClientId_TextBox_TextChanged;
             BackupEveryWeek_Checkbox.Click += BackupWeekly_Checkbox_Click;
             DeviceName_TextBox.TextChanged += DeviceName_TextBox_TextChanged;
             ExecuteWithWindows_Checkbox.Click += ExecuteWithWindows_Checkbox_Click;
+            UseMd5ToCompareFiles_Checkbox.Click += UseMd5ToCompareFiles_Checkbox_Click;
             ClientId_TextBox.LostFocus += (s, e) => SaveSettingsWithButtonsStateUpdate();
             DeviceName_TextBox.LostFocus += (s, e) => SaveSettingsWithButtonsStateUpdate();
             TryTrackFileRelocation_Checkbox.Click += TryTrackFileRelocation_Checkbox_Click;
@@ -116,7 +118,7 @@ namespace BackupTool
             }
         }
 
-        #region Обработка состояния окна (могут вызываться из асинхронных и callback-функций, использовать dispatcher
+        #region Обработка состояния окна
 
         public void SetExecuteAndStopBackupProcessButtonsState(bool isBackupInProcess = false)
         {
@@ -135,9 +137,9 @@ namespace BackupTool
             {
                 ExecuteBackupProcessButton.IsEnabled = false;
 
-                ClientIdDescriptionLabel.Content = $"Шаг 1: {_clientIdDecsrition}";
-                DeviceNameDescriptionLabel.Content = $"Шаг 2: {_deviceNameDecsrition}";
-                FoldersToBackupDescriptionLabel.Content = $"Шаг 3: {_foldersToBackupDescription}";
+                ClientIdDescriptionLabel.Content = $"Шаг 1 👉 {_clientIdDecsrition}";
+                DeviceNameDescriptionLabel.Content = $"Шаг 2 👉 {_deviceNameDecsrition}";
+                FoldersToBackupDescriptionLabel.Content = $"Шаг 3 👉 {_foldersToBackupDescription}";
             }
             else if (IsProcessInProgress)
             {
@@ -309,12 +311,9 @@ namespace BackupTool
                     Title = "Выберите каталог для бэкапа"
                 };
 
-                if (!_isAddBackupFolderButtonBlockedByIncompletedData)
-                {
-                    _isAddBackupFolderButtonBlockedByAdding = true;
+                _isAddBackupFolderButtonBlockedByAdding = true;
 
-                    button.IsEnabled = false;
-                }
+                button.IsEnabled = false;
 
                 if (dialog.ShowDialog() == CommonFileDialogResult.Ok)
                 {
@@ -370,11 +369,8 @@ namespace BackupTool
 
             void UnlockButton()
             {
-                if (!_isAddBackupFolderButtonBlockedByIncompletedData)
-                {
-                    _isAddBackupFolderButtonBlockedByAdding = false;
-                    _dispatcher.Invoke(() => button.IsEnabled = true);
-                }
+                _isAddBackupFolderButtonBlockedByAdding = false;
+                _dispatcher.Invoke(() => button.IsEnabled = true);
             }
 
             #endregion;
@@ -501,10 +497,22 @@ namespace BackupTool
             });
         }
 
+        private void UseMd5ToCompareFiles_Checkbox_Click(object sender, RoutedEventArgs e)
+        {
+            var isUseMd5ToCompare = UseMd5ToCompareFiles_Checkbox.IsChecked is true;
+
+            SettingsService.AppSettings.UseMd5ToCompare = isUseMd5ToCompare;
+            SettingsService.SaveSettings();
+        }
+
         private void TryTrackFileRelocation_Checkbox_Click(object sender, RoutedEventArgs e)
         {
-            var tryTrackFileRelocation = TryTrackFileRelocation_Checkbox.IsChecked ?? false;
+            var tryTrackFileRelocation = TryTrackFileRelocation_Checkbox.IsChecked is true;
 
+            UseMd5ToCompareFiles_Checkbox.IsEnabled = tryTrackFileRelocation;
+            UseMd5ToCompareFiles_Checkbox.IsChecked = tryTrackFileRelocation;
+
+            SettingsService.AppSettings.UseMd5ToCompare = tryTrackFileRelocation;
             SettingsService.AppSettings.TryTrackFileRelocation = tryTrackFileRelocation;
             SettingsService.SaveSettings();
         }

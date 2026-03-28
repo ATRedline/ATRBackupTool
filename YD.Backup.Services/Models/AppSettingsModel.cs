@@ -9,6 +9,7 @@
         public byte[]? OAuthKey { get; set; }
         public string? DeviceName { get; set; }
         public bool IsBackupWeekly { get; set; }
+        public bool UseMd5ToCompare { get; set; }
         public int UploadThreadsCount { get; set; }
         public string LastExceptionJson { get; set; }
         public DateTime? LastBackupDate { get; set; }

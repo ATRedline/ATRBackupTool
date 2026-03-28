@@ -106,7 +106,7 @@ namespace YD.Backup.Services.Services
 
                     foreach (var folder in SettingsService.AppSettings.FoldersToBackup)
                     {
-                        await ExecuteBackupProcessForFolder(diskApi, diskInfo, folder, cancellationToken);
+                        await ExecuteBackupProcessForFolder(diskApi, folder, cancellationToken);
 
                         if (cancellationToken.IsCancellationRequested)
                             break;
@@ -116,7 +116,7 @@ namespace YD.Backup.Services.Services
                         return;
 
                     var filesToRemove = SettingsService.AppSettings.FilesToRemove!
-                        .Where(x => (DateTime.Now - x.FoundedDate).TotalDays > -1)
+                        .Where(x => (DateTime.Now - x.FoundedDate).TotalDays > 7)
                         .Select(x => x.PathRecord.Path)
                         .ToList();
 
@@ -183,8 +183,8 @@ namespace YD.Backup.Services.Services
 
                     foreach (var folder in SettingsService.AppSettings.FoldersToBackup)
                     {
+                        var folderOnLocalDiskData = await GetLocalFolderContent(folder.LocalPath);
                         var folderOnServerPath = $"{BackupDirectoryName}/{folder.NameOnServer}";
-                        var folderOnLocalDiskData = GetLocalFolderContent(folder.LocalPath);
                         var folderOnYDiskData = await GetFolderOnServerContentOrCreateNew(diskApi, folderOnServerPath, cancellationToken);
 
                         var filesAndFoldersToRemoveFromYDisk = GetFilesToRemove(folderOnLocalDiskData, folderOnYDiskData);
@@ -312,9 +312,9 @@ namespace YD.Backup.Services.Services
         }
 
         /// <summary>
-        /// Запускает прцоесс клонирования для конкретной дирректории
+        /// Запускает прцоесс клонирования для конкретной директории
         /// </summary>
-        private async Task ExecuteBackupProcessForFolder(DiskHttpApi diskApi, Disk diskInfo, BackupDirectoryRecord folder, CancellationToken cancellationToken)
+        private async Task ExecuteBackupProcessForFolder(DiskHttpApi diskApi, BackupDirectoryRecord folder, CancellationToken cancellationToken)
         {
             SettingsService.ClearNotExistsFolders();
 
@@ -325,7 +325,7 @@ namespace YD.Backup.Services.Services
                 return;
 
             var folderOnServerPath = $"{BackupDirectoryName}/{folder.NameOnServer}";
-            var folderOnLocalDiskData = GetLocalFolderContent(folder.LocalPath);
+            var folderOnLocalDiskData = await GetLocalFolderContent(folder.LocalPath);
             var folderOnYDiskData = await GetFolderOnServerContentOrCreateNew(diskApi, folderOnServerPath, cancellationToken);
 
             if (cancellationToken.IsCancellationRequested)
@@ -652,6 +652,7 @@ namespace YD.Backup.Services.Services
                 {
                     record.IsForRemove = false;
                     recordsToRemove.FilesToRemove.Remove(record);
+                    recordsToRemove.FoldersToRemove = [.. recordsToRemove.FoldersToRemove.Where(x => !x.InternalItems!.Contains(record))];
                 }
                 else
                 {
@@ -668,7 +669,7 @@ namespace YD.Backup.Services.Services
         /// <summary>
         /// Проходит по структурам файлов на локальном и яд, готовит список файлов и дирректорий на удаление, помечает файлы в структурах
         /// </summary>
-        private RecordsToRemove GetFilesToRemove(PathRecord folderOnLocalDisk, PathRecord folderOnYDisk, RecordsToRemove? recordsToRemove = null)
+        private static RecordsToRemove GetFilesToRemove(PathRecord folderOnLocalDisk, PathRecord folderOnYDisk, RecordsToRemove? recordsToRemove = null)
         {
             recordsToRemove ??= new RecordsToRemove { FilesToRemove = [], FoldersToRemove = [] };
 
@@ -728,7 +729,7 @@ namespace YD.Backup.Services.Services
         /// <summary>
         /// Получает содержимое дирректории на локальном диске
         /// </summary>
-        private static PathRecord GetLocalFolderContent(string path)
+        private async static Task<PathRecord> GetLocalFolderContent(string path)
         {
             var folderName = path.Split(Path.DirectorySeparatorChar).Last();
             var result = new PathRecord
@@ -744,12 +745,12 @@ namespace YD.Backup.Services.Services
 
             foreach (var pathsGroup in directoryContentRecordsSplitted)
             {
-                ProcessPathsGroup(pathsGroup, result);
+                await ProcessPathsGroup(pathsGroup, result);
             }
 
             return result;
 
-            void ProcessPathsGroup(IGrouping<string, string[]> group, PathRecord currentRecord)
+            async Task ProcessPathsGroup(IGrouping<string, string[]> group, PathRecord currentRecord)
             {
                 var recordPath = group.Key;
                 var internalItems = group.Select(x => x.Skip(1).ToArray()).ToArray();
@@ -766,7 +767,7 @@ namespace YD.Backup.Services.Services
                         Size = fileInfo.Length,
                         Path = fileInfo.FullName,
                         Type = ResourceTypeEnum.File,
-                        Md5 = CalculateMD5(fileInfo.FullName),
+                        Md5 = SettingsService.AppSettings.UseMd5ToCompare ? await CalculateMD5(fileInfo.FullName) : string.Empty,
                     });
                 }
                 else
@@ -783,20 +784,20 @@ namespace YD.Backup.Services.Services
 
                     var files = internalItems.Where(x => x.Length == 1).ToArray();
 
-                    folderRecord.InternalItems.AddRange(files.Select(x =>
+                    foreach (var item in files)
                     {
-                        var fileName = x.First();
+                        var fileName = item.First();
                         var fileInfo = new FileInfo($"{folderRecord.Path}{Path.DirectorySeparatorChar}{fileName}");
 
-                        return new PathRecord
+                        folderRecord.InternalItems.Add(new PathRecord
                         {
                             Name = fileName,
                             Size = fileInfo.Length,
                             Path = fileInfo.FullName,
                             Type = ResourceTypeEnum.File,
-                            Md5 = CalculateMD5(fileInfo.FullName),
-                        };
-                    }));
+                            Md5 = SettingsService.AppSettings.UseMd5ToCompare ? await CalculateMD5(fileInfo.FullName) : string.Empty,
+                        });
+                    }
 
                     internalItems = [.. internalItems.Where(x => !files.Contains(x))];
 
@@ -837,7 +838,7 @@ namespace YD.Backup.Services.Services
         /// <summary>
         /// Получает содержимое дирректории на сервере
         /// </summary>
-        private async Task<PathRecord> GetFolderOnServerContent(DiskHttpApi diskApi, string path, CancellationToken cancellationToken, uint? depth = null, uint? currentDepth = null)
+        private static async Task<PathRecord> GetFolderOnServerContent(DiskHttpApi diskApi, string path, CancellationToken cancellationToken, uint? depth = null, uint? currentDepth = null)
         {
             if (depth.HasValue && !currentDepth.HasValue)
                 currentDepth = 0;
@@ -847,8 +848,8 @@ namespace YD.Backup.Services.Services
             {
                 Path = $"{path}",
                 Name = folderName,
+                InternalItems = [],
                 Type = ResourceTypeEnum.Folder,
-                InternalItems = new List<PathRecord> { },
             };
 
             var limit = 100;
@@ -879,11 +880,11 @@ namespace YD.Backup.Services.Services
                     {
                         result.InternalItems.Add(new PathRecord
                         {
-                            Md5 = item.Md5,
                             Path = itemPath,
                             Name = item.Name,
                             Size = item.Size,
                             Type = ResourceTypeEnum.File,
+                            Md5 = SettingsService.AppSettings.UseMd5ToCompare ? item.Md5 : string.Empty,
                         });
                     }
                     else if (currentDepth.HasValue && depth.HasValue && currentDepth.Value >= depth.Value)
@@ -966,7 +967,7 @@ namespace YD.Backup.Services.Services
         /// <summary>
         /// Получение MD5-хеша файла на локальном диске
         /// </summary>
-        static string CalculateMD5(string filename)
+        private static async Task<string> CalculateMD5(string filename)
         {
             if (!SettingsService.AppSettings.TryTrackFileRelocation)
                 return string.Empty;
@@ -974,7 +975,7 @@ namespace YD.Backup.Services.Services
             using var md5 = MD5.Create();
             using var stream = File.OpenRead(filename);
 
-            var hash = md5.ComputeHash(stream);
+            var hash = await md5.ComputeHashAsync(stream);
 
             return Convert.ToHexStringLower(hash);
         }

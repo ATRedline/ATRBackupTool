@@ -8,7 +8,7 @@
         Width="1450"
         Height="800"
         MinHeight="750"
-        MinWidth="1150"
+        MinWidth="1260"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <Color x:Key="GradientLeft">#FD51FB</Color>
@@ -125,11 +125,13 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <CheckBox x:Name="ExecuteWithWindows_Checkbox" Grid.Column="0">Запускать вместе с Windows</CheckBox>
-                        <CheckBox x:Name="TryTrackFileRelocation_Checkbox" Margin="15, 0, 0, 0" Grid.Column="1">Отслеживать перемещение файлов</CheckBox>
-                        <CheckBox x:Name="BackupEveryDay_Checkbox" Margin="15, 0, 0, 0" Grid.Column="2">Сверять состояние каждый день</CheckBox>
-                        <CheckBox x:Name="BackupEveryWeek_Checkbox" Margin="15, 0, 0, 0" Grid.Column="3">Сверять состояние раз в неделю</CheckBox>
+                        <CheckBox x:Name="BackupEveryDay_Checkbox" Margin="15, 0, 0, 0" Grid.Column="1">Сверять состояние каждый день</CheckBox>
+                        <CheckBox x:Name="BackupEveryWeek_Checkbox" Margin="15, 0, 0, 0" Grid.Column="2">Сверять состояние раз в неделю</CheckBox>
+                        <CheckBox x:Name="TryTrackFileRelocation_Checkbox" Margin="15, 0, 0, 0" Grid.Column="3">Отслеживать перемещения</CheckBox>
+                        <CheckBox x:Name="UseMd5ToCompareFiles_Checkbox" Margin="15, 0, 0, 0" Grid.Column="4">Использовать MD5 для сравнения</CheckBox>
                     </Grid>
                 </Border>
                 <Border
@@ -215,7 +217,7 @@
             <Button Grid.Column="1" Content="О программе" x:Name="AboutButton" Margin="0,0,10,0" Background="{DynamicResource SystemControlBackgroundChromeLowBrush}" Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" BorderBrush="{DynamicResource MainGradientBrush}" Click="AboutButton_Click"/>
             <Button Grid.Column="2" Foreground="White" Content="Запустить процесс клонирования" x:Name="ExecuteBackupProcessButton" Click="Button_ExecuteBackupProcess" BorderBrush="{DynamicResource MainGradientBrush}" Background="{DynamicResource MainGradientBrush}"/>
         </Grid>
-        <tb:TaskbarIcon x:Name="TrayIcon" IconSource="resources/icon.ico" MenuActivation="LeftClick" ToolTipText="Backup Tool для Я.Диск" TrayMouseDoubleClick="Tray_Open_Click">
+        <tb:TaskbarIcon x:Name="TrayIcon" IconSource="resources/icon.ico" MenuActivation="None" ToolTipText="Backup Tool для Я.Диск" TrayMouseDoubleClick="Tray_Open_Click">
             <tb:TaskbarIcon.ContextMenu>
                 <ContextMenu x:Name="TrayTaskBar" Placement="MousePoint">
                     <MenuItem Header="" x:Name="SpeedIndicator"/>

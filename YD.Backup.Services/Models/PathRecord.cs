@@ -1,4 +1,5 @@
 ﻿using YD.Backup.Services.Enums;
+using YD.Backup.Services.Helpers;
 
 namespace YD.Backup.Services.Models
 {
@@ -29,7 +30,8 @@ namespace YD.Backup.Services.Models
         {
             if (anotherPathRecord.Type is ResourceTypeEnum.File)
             {
-                return anotherPathRecord.Type is ResourceTypeEnum.File && anotherPathRecord.Md5 == Md5;
+                return anotherPathRecord.Type is ResourceTypeEnum.File && 
+                    ((Md5.IsNotEmpty() && anotherPathRecord.Md5 == Md5) || (Name == anotherPathRecord.Name && Size == anotherPathRecord.Size));
             }
             else
             {
