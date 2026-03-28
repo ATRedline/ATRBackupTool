@@ -1,0 +1,55 @@
+﻿<Window x:Class="YD.Backup.BackupDirectoryNameWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.modernwpf.com/2019"
+        ui:WindowHelper.UseModernWindowStyle="True"
+        Title="Имя папки на сервере"
+        WindowStartupLocation="CenterScreen"
+        Width="500"
+        Height="180"
+        ResizeMode="NoResize">
+
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Label Grid.Row="0"
+               Content="Введите имя папки, которая будет создана на сервере:"
+               Margin="0,0,0,6"/>
+
+        <TextBox Grid.Row="1"
+                 x:Name="FolderNameTextBox"
+                 Height="24"
+                 Margin="0,15,0,15"
+                 AcceptsReturn="False"
+                 FocusManager.FocusedElement="{Binding RelativeSource={RelativeSource Self}}">
+            <TextBox.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#FDDCFB" Offset="0"/>
+                    <GradientStop Color="#9D58EF" Offset="1"/>
+                </LinearGradientBrush>
+            </TextBox.Background>
+        </TextBox>
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0" 
+                    x:Name="SaveButton"
+                    Content="Сохранить"
+                    Width="90"
+                    Margin="0,0,8,0"
+                    IsDefault="True"
+                    HorizontalAlignment="Right"/>
+            <Button Grid.Column="1"
+                    x:Name="CancelButton"
+                    Content="Отмена"
+                    Width="90"
+                    IsCancel="True"/>
+        </Grid>
+    </Grid>
+</Window>

@@ -1,0 +1,232 @@
+﻿<Window x:Class="BackupTool.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:tb="http://www.hardcodet.net/taskbar"
+        xmlns:ui="http://schemas.modernwpf.com/2019"
+        ui:WindowHelper.UseModernWindowStyle="True"
+        Title="ATRBackupTool"
+        Width="1450"
+        Height="800"
+        MinHeight="750"
+        MinWidth="1150"
+        WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Color x:Key="GradientLeft">#FD51FB</Color>
+        <Color x:Key="GradientRight">#5462E5</Color>
+        <Color x:Key="GradientLabelRight">#9D58EF</Color>
+        <LinearGradientBrush x:Key="MainGradientBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="{DynamicResource GradientLeft}" Offset="0"/>
+            <GradientStop Color="{DynamicResource GradientRight}" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="LabelGradientBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="{DynamicResource GradientLeft}" Offset="0"/>
+            <GradientStop Color="{DynamicResource GradientLabelRight}" Offset="1"/>
+        </LinearGradientBrush>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid x:Name="MainGrid" >
+            <Grid.Clip>
+                <RectangleGeometry x:Name="ClipGeometry" RadiusX="10" RadiusY="10"/>
+            </Grid.Clip>
+            <Grid.Background>
+                <ImageBrush ImageSource="/Resources/background.jpg"/>
+            </Grid.Background>
+            <Grid Margin="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="250"/>
+                    </Grid.ColumnDefinitions>
+                    <Border
+                        Grid.Row="1"
+                        Grid.Column="0"
+                        Background="{DynamicResource TextControlBackground}"
+                        BorderBrush="{DynamicResource MainGradientBrush}"
+                        BorderThickness="2.5"
+                        CornerRadius="6"
+                        Padding="20, 25, 20, 20"
+                        Margin="0, 0, 0, 20">
+                        <Grid Grid.Row="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="ClientId_TextBox" Grid.Column="0" Margin="0, 0, 7, 0"/>
+                            <Button Background="{DynamicResource TextControlBackground}" BorderBrush="{DynamicResource TextControlBorderBrush}" Content="Получить ClientId"  Grid.Column="1" Margin="0, 0, 7, 0" Width="150" Click="GetClientIdButtonClick"/>
+                            <Button Background="{DynamicResource TextControlBackground}" BorderBrush="{DynamicResource TextControlBorderBrush}" Content="Получить OAuth" x:Name="GetOauthTokenButton" Grid.Column="2" Width="150" Click="GetOAuthTokenButtonClick"/>
+                        </Grid>
+                    </Border>
+                    <Border
+                        Grid.Row="0"
+                        Grid.Column="0"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        HorizontalAlignment="Left"
+                        Width="400"
+                        Margin="20,0,0,-10"
+                        Background="{DynamicResource LabelGradientBrush}"
+                        BorderBrush="{DynamicResource LabelGradientBrush}">
+                        <Label Content="ClientId (Яндекс) для получения OAuth-ключа" x:Name="ClientIdDescriptionLabel" Foreground="White" HorizontalAlignment="Center"/>
+                    </Border>
+                    <Border
+                        Grid.Row="1"
+                        Grid.Column="1"
+                        Background="{DynamicResource TextControlBackground}"
+                        BorderThickness="2.5"
+                        CornerRadius="6"
+                        Padding="20, 25, 20, 20"
+                        Margin="15, 0, 0, 20"
+                        BorderBrush="{DynamicResource MainGradientBrush}">
+                        <TextBox x:Name="DeviceName_TextBox"  Grid.Column="4"/>
+                    </Border>
+                    <Border
+                        Grid.Row="0"
+                        Grid.Column="1"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        HorizontalAlignment="Left"
+                        Width="200"
+                        Margin="30,0,0,-10"
+                        Background="{DynamicResource LabelGradientBrush}"
+                        BorderBrush="{DynamicResource LabelGradientBrush}">
+                        <Label Content="Имя устройства" x:Name="DeviceNameDescriptionLabel" Foreground="White" HorizontalAlignment="Center"/>
+                    </Border>
+                </Grid>
+                <Border
+                    Grid.Row="2"
+                    BorderThickness="2.5"
+                    CornerRadius="6"
+                    Margin="0, 0, 0, 20"
+                    Background="{DynamicResource TextControlBackground}"
+                    BorderBrush="{DynamicResource MainGradientBrush}">
+                    <Grid Margin="15">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <CheckBox x:Name="ExecuteWithWindows_Checkbox" Grid.Column="0">Запускать вместе с Windows</CheckBox>
+                        <CheckBox x:Name="TryTrackFileRelocation_Checkbox" Margin="15, 0, 0, 0" Grid.Column="1">Отслеживать перемещение файлов</CheckBox>
+                        <CheckBox x:Name="BackupEveryDay_Checkbox" Margin="15, 0, 0, 0" Grid.Column="2">Сверять состояние каждый день</CheckBox>
+                        <CheckBox x:Name="BackupEveryWeek_Checkbox" Margin="15, 0, 0, 0" Grid.Column="3">Сверять состояние раз в неделю</CheckBox>
+                    </Grid>
+                </Border>
+                <Border
+                    Grid.Row="1"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    HorizontalAlignment="Left"
+                    Width="400"
+                    Margin="20,0,0,-10"
+                    Background="{DynamicResource LabelGradientBrush}"
+                    BorderBrush="{DynamicResource LabelGradientBrush}">
+                    <Label Content="Настройки приложения" Foreground="White" HorizontalAlignment="Center"/>
+                </Border>
+                <Border
+                    Grid.Row="4"
+                    BorderThickness="2.5"
+                    CornerRadius="6"
+                    Background="{DynamicResource TextControlBackground}"
+                    BorderBrush="{DynamicResource MainGradientBrush}">
+                    <ListView DisplayMemberPath="Label" x:Name="DirectoriesToBackup" />
+                </Border>
+                <Border
+                    Grid.Row="3"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    HorizontalAlignment="Left"
+                    Width="400"
+                    Margin="20,0,0,-10"
+                    Background="{DynamicResource LabelGradientBrush}"
+                    BorderBrush="{DynamicResource LabelGradientBrush}">
+                    <Label Content="Каталоги подлежащие клонированию" x:Name="FoldersToBackupDescriptionLabel" Foreground="White" HorizontalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0, 10, 0, 0">
+                    <Button Background="{DynamicResource TextControlBackground}" Content="Добавить" x:Name="AddDirectoryToBackupButton" Width="114" Margin="0, 0, 7 , 0" Click="AddBackupDirectory_ButtonClick" BorderBrush="{DynamicResource MainGradientBrush}"/>
+                    <Button Background="{DynamicResource TextControlBackground}" Content="Удалить" Width="114" Click="RemoveBackupDirectory_ButtonClick" BorderBrush="{DynamicResource MainGradientBrush}"/>
+                </StackPanel>
+                <Border
+                    Grid.Row="7"
+                    Background="{DynamicResource TextControlBackground}"
+                    BorderThickness="2.5"
+                    CornerRadius="6"
+                    BorderBrush="{DynamicResource MainGradientBrush}">
+                    <ListView x:Name="DirectoriesOrFilesToExclude" />
+                </Border>
+                <Border
+                    Grid.Row="6"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    HorizontalAlignment="Left"
+                    Width="400"
+                    Margin="20,0,0,-10"
+                    Background="{DynamicResource LabelGradientBrush}"
+                    BorderBrush="{DynamicResource LabelGradientBrush}">
+                    <Label Content="Каталоги и файлы исключения" Foreground="White" HorizontalAlignment="Center"/>
+                </Border>
+                <Grid Grid.Row="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Label Grid.Column="0" Foreground="{DynamicResource TextControlBackground}" Content="Версия: 1.0" Margin="0, 0, 0, -30" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0, 10, 0, 0">
+                        <Button Background="{DynamicResource TextControlBackground}" Content="Добавить"  x:Name="AddDirectoryToExcludeButton"  Width="114" Margin="0, 0, 7 , 0" Click="AddBackupExclusionFilesOrDirectory_ButtonCLick" BorderBrush="{DynamicResource MainGradientBrush}">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Файл" Click="AddBackupExclusionFiles_ButtonCLick"/>
+                                    <MenuItem Header="Папку" Click="AddBackupExclusionDirectory_ButtonCLick"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                        <Button Background="{DynamicResource TextControlBackground}" Content="Удалить" Width="114" Click="RemoveBackupExclusionDirectory_ButtonCLick" BorderBrush="{DynamicResource MainGradientBrush}"/>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+        <Grid Grid.Row="1" Margin="15, 15, 5, 15">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="240"/>
+            </Grid.ColumnDefinitions>
+            <ComboBox x:Name="ThemeSelector_Combobox" DisplayMemberPath="ThemeName" Grid.Column="0" Width="150" Margin="0, 0, 15, 0" BorderBrush="{DynamicResource MainGradientBrush}"/>
+            <Button Grid.Column="1" Content="О программе" x:Name="AboutButton" Margin="0,0,10,0" Background="{DynamicResource SystemControlBackgroundChromeLowBrush}" Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" BorderBrush="{DynamicResource MainGradientBrush}" Click="AboutButton_Click"/>
+            <Button Grid.Column="2" Foreground="White" Content="Запустить процесс клонирования" x:Name="ExecuteBackupProcessButton" Click="Button_ExecuteBackupProcess" BorderBrush="{DynamicResource MainGradientBrush}" Background="{DynamicResource MainGradientBrush}"/>
+        </Grid>
+        <tb:TaskbarIcon x:Name="TrayIcon" IconSource="resources/icon.ico" MenuActivation="LeftClick" ToolTipText="Backup Tool для Я.Диск" TrayMouseDoubleClick="Tray_Open_Click">
+            <tb:TaskbarIcon.ContextMenu>
+                <ContextMenu x:Name="TrayTaskBar" Placement="MousePoint">
+                    <MenuItem Header="" x:Name="SpeedIndicator"/>
+                    <MenuItem Header="Настройки" FontWeight="Bold" Click="Tray_Open_Click"/>
+                    <MenuItem Header="Запустить процесс клонирования" x:Name="ExecuteBackupProcessTrayButton" Click="Button_ExecuteBackupProcess"/>
+                    <MenuItem Header="Запустить процесс удаления отсутствующих файлов" x:Name="ExecuteRemoveProcessProcessTrayButton" Click="Button_ExecuteRemoveFilesProcess"/>
+                    <MenuItem Header="Остановить запущенный процесс" x:Name="StopBackupProcessTrayButton"  Click="Tray_StopBackupProcess"/>
+                    <MenuItem Header="Дата последнего бэкапа: операция не проводилась" x:Name="LastBackupDateTrayLabel"  IsEnabled="False"/>
+                    <MenuItem Header="Выход" Click="Tray_Exit_Click"/>
+                </ContextMenu>
+            </tb:TaskbarIcon.ContextMenu>
+        </tb:TaskbarIcon>
+    </Grid>
+</Window>
