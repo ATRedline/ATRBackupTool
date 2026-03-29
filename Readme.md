@@ -14,6 +14,8 @@ ATRBackupTool — инструмент для резервного копиро�
 
 **Текущая версия:** 1.0
 
+[Скачать](https://github.com/ATRedline/ATRBackupTool/releases/tag/release)
+
 ## Принцип работы
 
 Приложение рекурсивно сканирует выбранные директории, отслеживает изменения и синхронизирует их с Яндекс.Диском. Благодаря рекурсивно-асинхронной архитектуре обеспечивается высокая скорость передачи данных. Исключения позволяют гибко управлять тем, какие файлы не должны попадать в резервную копию, даже если они находятся внутри синхронизируемых папок.
@@ -44,5 +46,5 @@ ATRBackupTool — инструмент для резервного копиро�
 
 В приложении использовались следующие сторонние ресурсы и библиотеки:
 
-- [Yandex Disk API Client for .NET](https://github.com/raidenyn/yandexdisk.client).
+- [Yandex Disk API Client for .NET от raidenyn](https://github.com/raidenyn/yandexdisk.client) (клиент был модифицирован под нужды приложения)
 - [Иконка приложения](https://www.flaticon.com/free-icon/hdd_362539?term=hdd&page=1&position=33&origin=tag&related_id=362539)
