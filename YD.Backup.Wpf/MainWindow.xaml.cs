@@ -1,9 +1,11 @@
 ﻿using Microsoft.Win32;
+using Microsoft.WindowsAPICodePack.ApplicationServices;
 using Microsoft.WindowsAPICodePack.Dialogs;
 using ModernWpf;
 using Newtonsoft.Json;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -15,6 +17,7 @@ using YD.Backup.Services.Helpers;
 using YD.Backup.Services.Models;
 using YD.Backup.Services.Services;
 using YD.Backup.Wpf;
+using YD.Backup.Wpf.Enums;
 using YD.Backup.Wpf.FrontModels;
 using YD.Backup.Wpf.Helpers;
 
@@ -272,6 +275,8 @@ namespace BackupTool
 
                         try
                         {
+                            SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS | ExecutionStateEnum.ES_SYSTEM_REQUIRED);
+
                             await _backupService.RemoveFilesStandalone(_backupProcessCancellationTokenSource.Token);
                         }
                         catch (Exception exception)
@@ -280,6 +285,7 @@ namespace BackupTool
                         }
                         finally
                         {
+                            SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS);
 
                             _isManualRemoveProcessInProgress = false;
                         }
@@ -509,9 +515,9 @@ namespace BackupTool
             var tryTrackFileRelocation = TryTrackFileRelocation_Checkbox.IsChecked is true;
 
             UseMd5ToCompareFiles_Checkbox.IsEnabled = tryTrackFileRelocation;
-            UseMd5ToCompareFiles_Checkbox.IsChecked = tryTrackFileRelocation;
+            UseMd5ToCompareFiles_Checkbox.IsChecked = tryTrackFileRelocation && SettingsService.AppSettings.UseMd5ToCompare;
 
-            SettingsService.AppSettings.UseMd5ToCompare = tryTrackFileRelocation;
+            SettingsService.AppSettings.UseMd5ToCompare = tryTrackFileRelocation && SettingsService.AppSettings.UseMd5ToCompare;
             SettingsService.AppSettings.TryTrackFileRelocation = tryTrackFileRelocation;
             SettingsService.SaveSettings();
         }
@@ -656,6 +662,8 @@ namespace BackupTool
                         {
                             _backupProcessCancellationTokenSource = backupProcessCancellationTokenSource;
 
+                            SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS | ExecutionStateEnum.ES_SYSTEM_REQUIRED);
+
                             await _backupService.ExecuteBackupProcess(_backupProcessCancellationTokenSource.Token);
 
                             _dispatcher.Invoke(() => LastBackupDateTrayLabel.Header = $"Дата последнего бэкапа: {SettingsService.AppSettings.LastBackupDate!.Value}");
@@ -668,6 +676,8 @@ namespace BackupTool
                     finally
                     {
                         _isBackupProcessInProgress = false;
+
+                        SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS);
                     }
                 }
             }
@@ -712,7 +722,7 @@ namespace BackupTool
                             {
                                 _backupProcessCancellationTokenSource = backupProcessCancellationTokenSource;
 
-                                var typeString = showWatchPeriod ? "прямой процесс" : "ручной процесс";
+                                SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS | ExecutionStateEnum.ES_SYSTEM_REQUIRED);
 
                                 await _backupService.RemoveFiles(filesToRemove, _backupProcessCancellationTokenSource!.Token, backupFolderContent);
                             }
@@ -723,6 +733,8 @@ namespace BackupTool
                         }
                         finally
                         {
+                            SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS);
+
                             if (showWatchPeriod)
                                 _isRemoveProcessInProgress = false;
                             else
@@ -778,6 +790,9 @@ namespace BackupTool
         #endregion
 
         #region Служебные функции
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        static extern ExecutionStateEnum SetThreadExecutionState(ExecutionStateEnum esFlags);
 
         private async Task AbortExecutedProcess(string splashText)
         {

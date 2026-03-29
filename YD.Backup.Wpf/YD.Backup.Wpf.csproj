@@ -9,6 +9,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>resources\icon.ico</ApplicationIcon>
+    <AssemblyName>ATRBackupTool</AssemblyName>
+    <AssemblyTitle>ATRBackupTool</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>
