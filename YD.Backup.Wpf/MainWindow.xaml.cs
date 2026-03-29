@@ -1,4 +1,5 @@
-﻿using Microsoft.Win32;
+﻿using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
 using Microsoft.WindowsAPICodePack.ApplicationServices;
 using Microsoft.WindowsAPICodePack.Dialogs;
 using ModernWpf;
@@ -57,8 +58,25 @@ namespace BackupTool
         {
             InitializeComponent();
 
+            #region Проверки на наличие запущенного экземпляра и наличие фреймворка WebView2 в системе
+
             if (!mutex.WaitOne(TimeSpan.Zero, true))
-                Application.Current.Shutdown();
+            {
+                Close();
+
+                return;
+            }
+
+            if (!CheckWebView2FrameworkInstalled())
+            {
+                MessageBox.Show("Для продолжения работы скачайте и установите фреймворк WebView2 (Microsoft Edge WebView2).", "Установите компонент", MessageBoxButton.OK, MessageBoxImage.Exclamation);
+
+                Close();
+
+                return;
+            }
+
+            #endregion
 
             var appSettings = SettingsService.AppSettings;
 
@@ -884,6 +902,25 @@ namespace BackupTool
 
             SaveSettingsWithButtonsStateUpdate();
             ShowAuthenticationWindow(withBackupInitialization);
+        }
+
+        private bool CheckWebView2FrameworkInstalled()
+        {
+            try
+            {
+                var webView2RuntimeVersion = CoreWebView2Environment.GetAvailableBrowserVersionString();
+
+                if (webView2RuntimeVersion.IsNullOrEmpty())
+                {
+                    return false;
+                }
+
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private void ShowWindow()

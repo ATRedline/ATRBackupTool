@@ -34,6 +34,13 @@ ATRBackupTool — инструмент для резервного копиро�
 
 ![Контекстное меню](/Images/ContextMenu.png "Контекстное меню")
 
+## Системные требования
+
+Для работы приложения в системе должны быть установлены следующие компоненты:
+
+- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2)
+- Microsoft .NET 10.0 Runtime (+SDK???)
+
 ## В перспективе
 
 - Планируется мультиплатформенная (под Mac и Linux) версия с Gui на Electron + VueJS
