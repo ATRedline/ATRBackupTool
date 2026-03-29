@@ -35,7 +35,7 @@ namespace YD.Backup.Services.Services
         public string TryGetUploadSpeedString()
         {
             if (_speedBytesPerSecond is null)
-                return "Подготовка...";
+                return "Получение информации о каталогах...";
 
             if (_speedBytesPerSecond == 0)
                 return "Обработка данных...";
@@ -751,7 +751,17 @@ namespace YD.Backup.Services.Services
                 Type = ResourceTypeEnum.Folder,
             };
 
-            var directoryContent = Directory.GetFiles(path, "*.*", SearchOption.AllDirectories).Select(x => x.Replace(path, string.Empty));
+            var recordsToExcludeInLower = SettingsService.AppSettings.FoldersAndFilesToExclude!.Select(x => x.ToLower().Replace(path.ToLower(), string.Empty)).ToArray();
+            var directoryContent = Directory.GetFiles(path, "*.*", SearchOption.AllDirectories).Select(x => x.Replace(path, string.Empty)).ToArray();
+
+            directoryContent = [.. directoryContent.Where(x =>
+            {
+                var recordInLower = x.ToLower();
+
+                return !recordsToExcludeInLower.Any(y => recordInLower.StartsWith(y)) && !recordInLower.EndsWith("desktop.ini");
+
+            })];
+
             var directoryContentRecordsSplitted = directoryContent.Select(x => SplitFilePath(x, Path.DirectorySeparatorChar)).ToArray().GroupBy(x => x.First());
 
             foreach (var pathsGroup in directoryContentRecordsSplitted)
@@ -872,7 +882,7 @@ namespace YD.Backup.Services.Services
                 Type = ResourceTypeEnum.Folder,
             };
 
-            var limit = 100;
+            var limit = 1000;
             var isFinished = false;
             var resourceRequest = new ResourceRequest
             {

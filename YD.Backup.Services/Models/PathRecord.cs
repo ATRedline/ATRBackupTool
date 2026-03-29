@@ -31,12 +31,12 @@ namespace YD.Backup.Services.Models
             if (anotherPathRecord.Type is ResourceTypeEnum.File)
             {
                 return anotherPathRecord.Type is ResourceTypeEnum.File && 
-                    ((Md5.IsNotEmpty() && anotherPathRecord.Md5 == Md5) || (Name == anotherPathRecord.Name && Size == anotherPathRecord.Size));
+                    ((Md5.IsNotEmpty() && anotherPathRecord.Md5 == Md5) || (Name.ToLower() == anotherPathRecord.Name.ToLower() && Size == anotherPathRecord.Size));
             }
             else
             {
                 return Type == anotherPathRecord.Type &&
-                    ((checkFolderEqualityByName && Name == anotherPathRecord.Name) || (!checkFolderEqualityByName && Size == anotherPathRecord.Size && InternalItems!.Count == anotherPathRecord.InternalItems!.Count && InternalItems.All(x => anotherPathRecord.InternalItems.Any(y => y.IsEqual(x)))));
+                    ((checkFolderEqualityByName && Name.ToLower() == anotherPathRecord.Name.ToLower()) || (!checkFolderEqualityByName && Size == anotherPathRecord.Size && InternalItems!.Count == anotherPathRecord.InternalItems!.Count && InternalItems.All(x => anotherPathRecord.InternalItems.Any(y => y.IsEqual(x)))));
             }
         }
     }
