@@ -3,20 +3,20 @@ using System.Diagnostics;
 
 namespace YD.Backup.Services.Models
 {
-    public class LimitedConcurrentQueue<T> : ConcurrentQueue<T>
+    public class LimitedConcurrentTaskQueue : ConcurrentDictionary<int, Task>
     {
         private int _size = 0;
 
-        private LimitedConcurrentQueue()
+        private LimitedConcurrentTaskQueue()
         {
         }
 
-        public LimitedConcurrentQueue(int size) 
+        public LimitedConcurrentTaskQueue(int size) 
         {
             _size = size;
         }
 
-        public void Add(T item)
+        public void Add(Task task)
         {
             if (Count >= _size)
             {
@@ -24,11 +24,16 @@ namespace YD.Backup.Services.Models
 
                 for (int i = 0; i < itemsToRemove; i++)
                 {
-                    TryDequeue(out T? _);
+                    var finishedTask = default(KeyValuePair<int, Task>);
+
+                    while (finishedTask.Key is 0)
+                        finishedTask = this.Where(x => x.Value.IsCompleted).FirstOrDefault();
+
+                    TryRemove(finishedTask);
                 }
             }
 
-            Enqueue(item);
+            TryAdd(task.GetHashCode(), task);
         }
     }
 }

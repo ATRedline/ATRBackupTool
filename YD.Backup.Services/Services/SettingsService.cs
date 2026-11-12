@@ -38,7 +38,7 @@ namespace YD.Backup.Services.Services
                     AppSettings.FoldersToBackup ??= [];
                     AppSettings.FilesToRemove ??= [];
 
-                    ClearNotExistsFolders();
+                    ClearNotExistsFoldersRecords();
                 }
                 else
                 {
@@ -99,7 +99,7 @@ namespace YD.Backup.Services.Services
         /// <summary>
         /// Очищает несуществующие папки из настроек приложения
         /// </summary>
-        public static void ClearNotExistsFolders()
+        public static void ClearNotExistsFoldersRecords()
         {
             var notExistFoldersAndFilesToExclude = new List<string>();
             var notExistFoldersToBackup = new List<BackupDirectoryRecord>();
@@ -138,7 +138,7 @@ namespace YD.Backup.Services.Services
         /// </summary>
         private static bool IsCompletedInternal()
         {
-            ClearNotExistsFolders();
+            ClearNotExistsFoldersRecords();
 
             return IsCredentialsCompletedInternal() && AppSettings.FoldersToBackup.IsNotEmpty();
         }

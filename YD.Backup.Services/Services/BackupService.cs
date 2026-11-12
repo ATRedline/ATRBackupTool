@@ -16,8 +16,7 @@ namespace YD.Backup.Services.Services
     /// </summary>
     public class BackupService
     {
-        public event Action? OnBackupProcessStopped;
-        public event Action<string>? MessageDeliveryFunc;
+        public event Action? OnExecutedProcessCompleted;
         public event Action<List<string>, PathRecord?, bool>? OnFoundedFilesToRemove;
 
         private double? _speedBytesPerSecond = null;
@@ -124,7 +123,11 @@ namespace YD.Backup.Services.Services
                         .ToList();
 
                     if (filesToRemove.Any())
+                    {
+                        _isUploadProcessInProgress = false; // Для корректной работы флаг должен проставляться ДО потенциального отображения окна удаления файлов
+
                         OnFoundedFilesToRemove?.Invoke(filesToRemove, null, true);
+                    }
 
                     SettingsService.AppSettings.LastBackupDate = DateTime.Now;
                     SettingsService.SaveSettings();
@@ -143,7 +146,7 @@ namespace YD.Backup.Services.Services
         /// <summary>
         /// Удаление файлов в отрыве от процесса бэкапа
         /// </summary>
-        public async Task RemoveFilesStandalone(CancellationToken cancellationToken)
+        public async Task<OperationResult> SearchFilesForRemoveStandalone(CancellationToken cancellationToken)
         {
             if (_isRemoveProcessInProgress)
                 throw new WorkflowException(ExceptionTypeEnum.InvalidUsage, "Процесс удаления уже запущен");
@@ -173,7 +176,7 @@ namespace YD.Backup.Services.Services
                     }
 
                     if (cancellationToken.IsCancellationRequested)
-                        return;
+                        return OperationResult.Success();
 
                     var foldersToRemove = new List<PathRecord> { };
                     var filesForRemove = new List<FileToRemoveRecord> { };
@@ -205,7 +208,7 @@ namespace YD.Backup.Services.Services
                     }
 
                     if (cancellationToken.IsCancellationRequested)
-                        return;
+                        return OperationResult.Success();
 
                     if (filesForRemove.Any() || foldersToRemove.Any())
                     {
@@ -218,12 +221,16 @@ namespace YD.Backup.Services.Services
                             listToRemove.AddRange(foldersToRemove.Select(x => x.Path));
 
                         OnFoundedFilesToRemove?.Invoke(listToRemove, rootDirectoryPathRecord, false);
+
+                        return OperationResult.Success();
                     }
                     else
                     {
-                        MessageDeliveryFunc?.Invoke("Файлы подлежащие удалению с диска не найдены");
+                        return OperationResult.Fail("Файлы подлежащие удалению с диска не найдены");
                     }
                 }
+
+                return OperationResult.Success();
             }
             catch (Exception exception)
             {
@@ -323,7 +330,7 @@ namespace YD.Backup.Services.Services
         /// </summary>
         private async Task ExecuteBackupProcessForFolder(DiskHttpApi diskApi, BackupDirectoryRecord folder, CancellationToken cancellationToken)
         {
-            SettingsService.ClearNotExistsFolders();
+            SettingsService.ClearNotExistsFoldersRecords();
 
             if (!SettingsService.AppSettings.FoldersToBackup!.Contains(folder))
                 return;
@@ -371,7 +378,7 @@ namespace YD.Backup.Services.Services
             var delay = 0;
             var tooLargeFiles = new ConcurrentStack<string>();
             var semaphore = new SemaphoreSlim(SettingsService.AppSettings.UploadThreadsCount);
-            var tasks = new LimitedConcurrentQueue<Task>(SettingsService.AppSettings.UploadThreadsCount);
+            var tasks = new LimitedConcurrentTaskQueue(SettingsService.AppSettings.UploadThreadsCount);
 
             var bytesCounterDto = new BytesCounterDto();
             var lastTimeCounterChecked = DateTime.UtcNow;
@@ -398,7 +405,7 @@ namespace YD.Backup.Services.Services
             try
             {
                 await UploadProcessInternal(parentFolderOnLocalDisk, parentFolderOnYDisk);
-                await Task.WhenAll(tasks);
+                await Task.WhenAll(tasks.Values);
             }
             catch
             {

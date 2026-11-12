@@ -192,7 +192,7 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Label Grid.Column="0" Foreground="{DynamicResource TextControlBackground}" Content="Версия: 1.0" Margin="0, 0, 0, -30" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                    <Label Grid.Column="0" Foreground="{DynamicResource TextControlBackground}" Content="Версия: 1.1" Margin="0, 0, 0, -30" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0, 10, 0, 0">
                         <Button Background="{DynamicResource TextControlBackground}" Content="Добавить"  x:Name="AddDirectoryToExcludeButton"  Width="114" Margin="0, 0, 7 , 0" Click="AddBackupExclusionFilesOrDirectory_ButtonCLick" BorderBrush="{DynamicResource MainGradientBrush}">
                             <Button.ContextMenu>
@@ -202,7 +202,7 @@
                                 </ContextMenu>
                             </Button.ContextMenu>
                         </Button>
-                        <Button Background="{DynamicResource TextControlBackground}" Content="Удалить" Width="114" Click="RemoveBackupExclusionDirectory_ButtonCLick" BorderBrush="{DynamicResource MainGradientBrush}"/>
+                        <Button Background="{DynamicResource TextControlBackground}" Content="Удалить" Width="114" Click="RemoveBackupExclusionDirectoryOrFile_ButtonCLick" BorderBrush="{DynamicResource MainGradientBrush}"/>
                     </StackPanel>
                 </Grid>
             </Grid>
@@ -217,14 +217,14 @@
             <Button Grid.Column="1" Content="О программе" x:Name="AboutButton" Margin="0,0,10,0" Background="{DynamicResource SystemControlBackgroundChromeLowBrush}" Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" BorderBrush="{DynamicResource MainGradientBrush}" Click="AboutButton_Click"/>
             <Button Grid.Column="2" Foreground="White" Content="Запустить процесс клонирования" x:Name="ExecuteBackupProcessButton" Click="Button_ExecuteBackupProcess" BorderBrush="{DynamicResource MainGradientBrush}" Background="{DynamicResource MainGradientBrush}"/>
         </Grid>
-        <tb:TaskbarIcon x:Name="TrayIcon" IconSource="resources/icon.ico" MenuActivation="None" ToolTipText="ATRBackupTool 1.0" TrayMouseDoubleClick="Tray_Open_Click">
+        <tb:TaskbarIcon x:Name="TrayIcon" IconSource="resources/icon.ico" MenuActivation="None" ToolTipText="ATRBackupTool 1.1" TrayMouseDoubleClick="Tray_Open_Click">
             <tb:TaskbarIcon.ContextMenu>
                 <ContextMenu x:Name="TrayTaskBar" Placement="MousePoint">
                     <MenuItem Header="" x:Name="SpeedIndicator"/>
                     <MenuItem Header="Настройки" FontWeight="Bold" Click="Tray_Open_Click"/>
                     <MenuItem Header="Запустить процесс клонирования" x:Name="ExecuteBackupProcessTrayButton" Click="Button_ExecuteBackupProcess"/>
                     <MenuItem Header="Запустить процесс удаления отсутствующих файлов" x:Name="ExecuteRemoveProcessProcessTrayButton" Click="Button_ExecuteRemoveFilesProcess"/>
-                    <MenuItem Header="Остановить запущенный процесс" x:Name="StopBackupProcessTrayButton"  Click="Tray_StopBackupProcess"/>
+                    <MenuItem Header="Остановить запущенный процесс" x:Name="StopBackupProcessTrayButton"  Click="Tray_StopExecutedProcess"/>
                     <MenuItem Header="Дата последнего бэкапа: операция не проводилась" x:Name="LastBackupDateTrayLabel"  IsEnabled="False"/>
                     <MenuItem Header="Выход" Click="Tray_Exit_Click"/>
                 </ContextMenu>

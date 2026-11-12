@@ -26,7 +26,7 @@ namespace BackupTool
 {
 
     /// <summary>
-    /// Логика основного окна программы
+    /// Основное окно программы. Содержит набор компонентов основного окна, функции обработки взаимодействия с ними, и логику фронтовой обработки ошибок
     /// </summary>
     public partial class MainWindow : Window
     {
@@ -37,25 +37,21 @@ namespace BackupTool
         private const string _foldersToBackupDescription = "Каталоги подлежащие клонированию";
         private const string _clientIdDecsrition = "ClientId (Яндекс) для получения OAuth-ключа";
 
+        private readonly BackupService _backupService;
+        private readonly BackupToolStatesManager _backupServiceStatesManager;
         private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
 
-        private bool _isBackupProcessInProgress = false;
-        private bool _isRemoveProcessInProgress = false;
-        private bool _isManualRemoveProcessInProgress = false;
-        private bool _isAddBackupFolderButtonBlockedByAdding = false;
-        private bool _isProcessWasTerminatedUponOpenSettingsWindow = false;
+        private FilesToRemoveWindow? _filesToRemoveWindow = null;
+        private CancellationTokenSource? _getDirectoriesProcessCancellationTokenSource = null;
 
         private Guid? _refreshOperationGuid = null;
-        private readonly BackupService _backupService = new();
-        private FilesToRemoveWindow? _filesToRemoveWindow = null;
-        private CancellationTokenSource? _backupProcessCancellationTokenSource = null;
-        private CancellationTokenSource? _getDirectoriesProcessCancellationTokenSource = null;
-        private CancellationTokenSource? _backupProcessRestorationCancellationTokenSource = null;
-
-        public bool IsProcessInProgress => _isBackupProcessInProgress || _isRemoveProcessInProgress;
+        private bool _isAddBackupFolderButtonBlockedByAdding = false;
 
         public MainWindow()
         {
+            _backupService = new();
+            _backupServiceStatesManager = new(_backupService, HandleException, PreventFallToSleep, UnlockFallToSleep);
+
             InitializeComponent();
 
             #region Проверки на наличие запущенного экземпляра и наличие фреймворка WebView2 в системе
@@ -114,7 +110,6 @@ namespace BackupTool
             TrayTaskBar.IsVisibleChanged += TrayIcon_IsVisibleChanged;
 
             _backupService.OnFoundedFilesToRemove += OnFoundedFilesToRemove;
-            _backupService.MessageDeliveryFunc += (string message) => ShowMessageBoxSafe(message, "Уведомление", MessageBoxButton.OK, MessageBoxImage.Information);
 
             TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
             AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
@@ -126,21 +121,23 @@ namespace BackupTool
             if (SettingsService.IsCompleted)
             {
                 Hide();
-
-                var period = SettingsService.AppSettings.IsBackupWeekly ? TimeSpan.FromDays(7) : TimeSpan.FromHours(20);
-
-                if (SettingsService.AppSettings.LastBackupDate.HasValue && (DateTime.Now - SettingsService.AppSettings.LastBackupDate.Value) > period)
-                    Task.Run(() => ExecuteBackupProcess());
             }
             else
             {
+                _backupServiceStatesManager.FrozeService();
+
                 SetExecuteAndStopBackupProcessButtonsState();
             }
+
+            Task.Run(async () =>  await _backupServiceStatesManager.ExecuteBackgroundWorker());
         }
 
         #region Обработка состояния окна
 
-        public void SetExecuteAndStopBackupProcessButtonsState(bool isBackupInProcess = false)
+        /// <summary>
+        /// Конфигурирует состояние элементов управления (кнопок) окна настроек
+        /// </summary>
+        public void SetExecuteAndStopBackupProcessButtonsState()
         {
             if (SettingsService.IsCredentialsCompleted)
             {
@@ -161,7 +158,7 @@ namespace BackupTool
                 DeviceNameDescriptionLabel.Content = $"Шаг 2 👉 {_deviceNameDecsrition}";
                 FoldersToBackupDescriptionLabel.Content = $"Шаг 3 👉 {_foldersToBackupDescription}";
             }
-            else if (IsProcessInProgress)
+            else if (_backupService.IsProcessInProgress)
             {
                 ExecuteBackupProcessButton.IsEnabled = false;
             }
@@ -177,6 +174,9 @@ namespace BackupTool
             DirectoriesOrFilesToExclude.Items.Refresh();
         }
 
+        /// <summary>
+        /// Конфигурирует содержимое меню трея, запускается в отдельной таске при открытии меню
+        /// </summary>
         private async Task TrayItemsStateObserver(Guid guid)
         {
             while (TrayTaskBar.IsVisible && guid == _refreshOperationGuid)
@@ -195,6 +195,7 @@ namespace BackupTool
                     {
                         SpeedIndicator.Header = "Процесс приостановлен";
                         SpeedIndicator.Visibility = Visibility.Collapsed;
+                        LastBackupDateTrayLabel.Header = $"Дата последнего бэкапа: {SettingsService.AppSettings.LastBackupDate!.Value}";
 
                         if (_backupService.IsProcessInProgress)
                         {
@@ -219,27 +220,12 @@ namespace BackupTool
 
         #region События
 
-        private async void Tray_Open_Click(object sender, RoutedEventArgs e)
-        {
-            if (IsProcessInProgress)
-            {
-                _isProcessWasTerminatedUponOpenSettingsWindow = true;
-            }
 
-            if (IsProcessInProgress || _isManualRemoveProcessInProgress)
-            {
-                await AbortExecutedProcess("Остановка процесса");
-
-                SetExecuteAndStopBackupProcessButtonsState();
-            }
-
-            ShowWindow();
-        }
-
+        /// <summary>
+        /// Кнопка запуска процесса клонирования в трее/окне настроек
+        /// </summary>
         private async void Button_ExecuteBackupProcess(object sender, RoutedEventArgs e)
         {
-            _isProcessWasTerminatedUponOpenSettingsWindow = false;
-
             if (SettingsService.IsCompleted)
             {
                 Hide();
@@ -252,70 +238,59 @@ namespace BackupTool
             }
         }
 
-        private async void Tray_StopBackupProcess(object sender, RoutedEventArgs e)
+        /// <summary>
+        /// Кнопка ручного запуска процесса удаления лишних файлов
+        /// </summary>
+        private async void Button_ExecuteRemoveFilesProcess(object sender, RoutedEventArgs e)
         {
-            if (!_backupService.IsProcessInProgress || _backupProcessCancellationTokenSource is null)
+            Hide();
+
+            try
             {
-                ShowMessageBoxSafe("Запущенный процесс клонирования или удаления не обнаружен", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                var result = await _backupServiceStatesManager.ExecuteFilesToRemoveSearchProcess();
+
+                if (result.IsFail)
+                    ShowMessageBoxSafe(result, result.EventType is EventTypeEnum.Message ? "Уведомление" : "Внимание", MessageBoxButton.OK);
             }
-            else
+            catch (Exception exception)
             {
-                await AbortExecutedProcess("Остановка клонирования");
+                HandleException(exception);
             }
         }
 
+        /// <summary>
+        /// Кнопка открытия меню трея
+        /// </summary>
+        private async void Tray_Open_Click(object sender, RoutedEventArgs e)
+        {
+            await FrozeServiceWithSplashscreen("Остановка процесса");
+
+            SetExecuteAndStopBackupProcessButtonsState();
+
+            ShowWindow();
+        }
+
+        /// <summary>
+        /// Кнопка остановки процесса клонирования/удаления
+        /// </summary>
+        private async void Tray_StopExecutedProcess(object sender, RoutedEventArgs e)
+        {
+            await AbortExecutedProcessWithSplashscreen("Остановка процесса клонирования");
+        }
+
+
+        /// <summary>
+        /// Кнопка завершения работы приложения
+        /// </summary>
         private void Tray_Exit_Click(object sender, RoutedEventArgs e)
         {
             SettingsService.SaveSettings();
             Application.Current.Shutdown();
         }
 
-        private async void Button_ExecuteRemoveFilesProcess(object sender, RoutedEventArgs e)
-        {
-            _isProcessWasTerminatedUponOpenSettingsWindow = false;
-
-            if (SettingsService.IsCompleted)
-            {
-                Hide();
-
-                _backupProcessRestorationCancellationTokenSource?.Cancel();
-
-                if (IsProcessInProgress || _isManualRemoveProcessInProgress)
-                {
-                    ShowMessageBoxSafe("Невозможно запустить процесс клонирования при запущенном процессе.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
-                else
-                {
-                    using (var backupProcessCancellationTokenSource = new CancellationTokenSource())
-                    {
-                        _isManualRemoveProcessInProgress = true;
-                        _backupProcessCancellationTokenSource = backupProcessCancellationTokenSource;
-
-                        try
-                        {
-                            SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS | ExecutionStateEnum.ES_SYSTEM_REQUIRED);
-
-                            await _backupService.RemoveFilesStandalone(_backupProcessCancellationTokenSource.Token);
-                        }
-                        catch (Exception exception)
-                        {
-                            HandleException(exception);
-                        }
-                        finally
-                        {
-                            SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS);
-
-                            _isManualRemoveProcessInProgress = false;
-                        }
-                    }
-                }
-            }
-            else
-            {
-                MessageBox.Show("Не заполнен авторизационный токен, или не выбраны папки для Бэкапа", "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
-
+        /// <summary>
+        /// Кнопка добавления дирректории для бекапа в список
+        /// </summary>
         private async void AddBackupDirectory_ButtonClick(object sender, RoutedEventArgs e)
         {
             var button = (sender as Button)!;
@@ -399,6 +374,9 @@ namespace BackupTool
             #endregion;
         }
 
+        /// <summary>
+        /// Кнопка удаления дирректории для бекапа из списка
+        /// </summary>
         private void RemoveBackupDirectory_ButtonClick(object sender, RoutedEventArgs e)
         {
             var currentItems = DirectoriesToBackup.SelectedItems;
@@ -420,6 +398,9 @@ namespace BackupTool
             }
         }
 
+        /// <summary>
+        /// Кнопка добавления дирректории-исключения или файла-исключения в список
+        /// </summary>
         private void AddBackupExclusionFilesOrDirectory_ButtonCLick(object sender, RoutedEventArgs e)
         {
             var button = (sender as Button)!;
@@ -430,16 +411,317 @@ namespace BackupTool
             e.Handled = true;
         }
 
+        /// <summary>
+        /// Кнопка добавления файлов-исключений в список
+        /// </summary>
         private void AddBackupExclusionFiles_ButtonCLick(object sender, RoutedEventArgs e)
         {
             AddBackupExclusionFilesOrDirectoryInternal(isForFolder: false);
         }
 
+        /// <summary>
+        /// Кнопка добавления дирректории-исключения в список
+        /// </summary>
         private void AddBackupExclusionDirectory_ButtonCLick(object sender, RoutedEventArgs e)
         {
             AddBackupExclusionFilesOrDirectoryInternal(isForFolder: true);
         }
 
+        /// <summary>
+        /// Кнопка удаления дирректории-исключения или файла-исключения из списка
+        /// </summary>
+        private void RemoveBackupExclusionDirectoryOrFile_ButtonCLick(object sender, RoutedEventArgs e)
+        {
+            var currentItems = DirectoriesOrFilesToExclude.SelectedItems;
+
+            if (currentItems.Count is 0)
+            {
+                MessageBox.Show("Выберите каталог или файл для удаления из списка", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else
+            {
+                foreach (var currentItem in currentItems)
+                {
+                    SettingsService.AppSettings.FoldersAndFilesToExclude!.Remove(currentItem.ToString()!);
+                }
+
+                SaveSettingsWithButtonsStateUpdate();
+
+                DirectoriesOrFilesToExclude.Items.Refresh();
+            }
+        }
+
+        /// <summary>
+        /// Кнопка получения Oauth-ключа
+        /// </summary>
+        private void GetOAuthTokenButtonClick(object sender, RoutedEventArgs e)
+        {
+            ShowAuthenticationWindow(withBackupInitialization: false);
+        }
+
+        /// <summary>
+        /// Кнопка получения client-id
+        /// </summary>
+        private void GetClientIdButtonClick(object sender, RoutedEventArgs e)
+        {
+            string url = "https://oauth.yandex.ru/";
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true
+            });
+        }
+
+        /// <summary>
+        /// Чекбокс использования Md-5 хеша файлов для сравнения
+        /// </summary>
+        private void UseMd5ToCompareFiles_Checkbox_Click(object sender, RoutedEventArgs e)
+        {
+            var isUseMd5ToCompare = UseMd5ToCompareFiles_Checkbox.IsChecked is true;
+
+            SettingsService.AppSettings.UseMd5ToCompare = isUseMd5ToCompare;
+            SettingsService.SaveSettings();
+        }
+
+        /// <summary>
+        /// Чекбокс оптимизации: попытка отслеживать перемещения файлов
+        /// </summary>
+        private void TryTrackFileRelocation_Checkbox_Click(object sender, RoutedEventArgs e)
+        {
+            var tryTrackFileRelocation = TryTrackFileRelocation_Checkbox.IsChecked is true;
+
+            UseMd5ToCompareFiles_Checkbox.IsEnabled = tryTrackFileRelocation;
+            UseMd5ToCompareFiles_Checkbox.IsChecked = tryTrackFileRelocation && SettingsService.AppSettings.UseMd5ToCompare;
+
+            SettingsService.AppSettings.UseMd5ToCompare = tryTrackFileRelocation && SettingsService.AppSettings.UseMd5ToCompare;
+            SettingsService.AppSettings.TryTrackFileRelocation = tryTrackFileRelocation;
+            SettingsService.SaveSettings();
+        }
+
+        /// <summary>
+        /// Чекбокс "Запускать вместе с Windows"
+        /// </summary>
+        private void ExecuteWithWindows_Checkbox_Click(object sender, RoutedEventArgs e)
+        {
+            var needEnable = ExecuteWithWindows_Checkbox.IsChecked ?? false;
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
+
+            if (needEnable)
+            {
+                string exePath = Environment.ProcessPath!;
+
+                key!.SetValue(_appNameForRegistry, $"\"{exePath}\"");
+            }
+            else
+            {
+                key!.DeleteValue(_appNameForRegistry, false);
+            }
+        }
+
+        /// <summary>
+        /// Чекбокс "Бекап каждый день"
+        /// </summary>
+        private void BackupDaily_Checkbox_Click(object sender, RoutedEventArgs e)
+        {
+            var isBackupWeekly = !BackupEveryDay_Checkbox.IsChecked.HasValue || BackupEveryDay_Checkbox.IsChecked is false;
+
+            SetBackupPeriodInternal(isBackupWeekly);
+        }
+
+        /// <summary>
+        /// Чекбокс "Бекап раз в неделю"
+        /// </summary>
+        private void BackupWeekly_Checkbox_Click(object sender, RoutedEventArgs e)
+        {
+            var isBackupWeekly = BackupEveryWeek_Checkbox.IsChecked ?? false;
+
+            SetBackupPeriodInternal(isBackupWeekly);
+        }
+
+        /// <summary>
+        /// Событие изменения текста ClientId
+        /// </summary>
+        private void ClientId_TextBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            var text = (sender as TextBox)!.Text;
+
+            SettingsService.AppSettings.ClientId = text;
+
+            GetOauthTokenButton.IsEnabled = text.IsNotEmpty();
+
+            SetExecuteAndStopBackupProcessButtonsState();
+        }
+
+        /// <summary>
+        /// Событие изменения текста DeviceName
+        /// </summary>
+        private void DeviceName_TextBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            SettingsService.AppSettings.DeviceName = (sender as TextBox)!.Text;
+
+            SetExecuteAndStopBackupProcessButtonsState();
+        }
+
+        /// <summary>
+        /// Событие потери фокуса окном настроек
+        /// </summary>
+        private void MainWindow_Deactivated(object? sender, EventArgs e)
+        {
+            SettingsService.SaveSettings();
+        }
+
+        /// <summary>
+        /// Событие получения фокуса окном настроек
+        /// </summary>
+        private void MainWindow_Activated(object? sender, EventArgs e)
+        {
+            SetExecuteAndStopBackupProcessButtonsState();
+        }
+
+        /// <summary>
+        /// Событие при закрытии окна настроек
+        /// </summary>
+        private async void OnClosing(object? sender, CancelEventArgs e)
+        {
+            e.Cancel = true;
+
+            Hide();
+
+            await _backupServiceStatesManager.UnfrozeService();
+        }
+
+        /// <summary>
+        /// Событие загрузки основного грида
+        /// </summary>
+        private void MainGrid_Loaded(object sender, RoutedEventArgs e)
+        {
+            MainGrid.SizeChanged += MainGrid_SizeChanged;
+            ClipGeometry.Rect = new Rect(0, 0, MainGrid.ActualWidth, MainGrid.ActualHeight);
+        }
+
+        /// <summary>
+        /// Событие изменение размеров основного грида
+        /// </summary>
+        private void MainGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            ClipGeometry.Rect = new Rect(0, 0, MainGrid.ActualWidth, MainGrid.ActualHeight);
+        }
+
+        /// <summary>
+        /// Переключение комбобокса изменения цветовой схемы
+        /// </summary>
+        private void ThemeSelector_Combobox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            var record = ThemeSelector_Combobox.SelectedItem as ThemeRecord;
+
+            ThemeManager.Current.ApplicationTheme = record!.ThemeValue;
+            SettingsService.AppSettings.FrontSpecificJson = JsonConvert.SerializeObject(record);
+            SettingsService.SaveSettings();
+        }
+
+        /// <summary>
+        /// Нажатие кнопки "О программе"
+        /// </summary>
+        private void AboutButton_Click(object sender, RoutedEventArgs e)
+        {
+            var aboutWindow = new AboutWindow();
+
+            aboutWindow.Show();
+        }
+
+        /// <summary>
+        /// Событие отображения меню трея
+        /// </summary>
+        private void TrayIcon_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (e.NewValue is true)
+            {
+                var guid = Guid.NewGuid();
+
+                _refreshOperationGuid = guid;
+
+                Task.Run(() => TrayItemsStateObserver(guid));
+            }
+        }
+
+        #endregion
+
+        #region Логика 
+
+        /// <summary>
+        /// Логика запуска процесса бэкапа из интерфейса
+        /// </summary>
+        private async Task ExecuteBackupProcess()
+        {
+            if (SettingsService.AppSettings.OAuthKey.IsNullOrEmpty())
+            {
+                ShowAuthenticationWindow(withBackupInitialization: true);
+            }
+            else
+            {
+                try
+                {
+                    var result = await _backupServiceStatesManager.ExecuteBackupProcess();
+
+                    if (result.IsFail)
+                        ShowMessageBoxSafe(result, "Внимание", MessageBoxButton.OK);
+                }
+                catch (Exception exception)
+                {
+                    HandleException(exception);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Функция-делегат, вызываемая при найденных для удаления файлах
+        /// </summary>
+        private async void OnFoundedFilesToRemove(List<string> filesToRemove, PathRecord? backupFolderContent, bool showWatchPeriod)
+        {
+            await _dispatcher.Invoke(async () => await OnFoundedFilesToRemoveInternal());
+
+            async Task OnFoundedFilesToRemoveInternal()
+            {
+                _filesToRemoveWindow?.Close();
+
+                await _backupServiceStatesManager.AbortOperationsAndFrozeService();
+
+                var filesToRemoveWindow = new FilesToRemoveWindow(filesToRemove, showWatchPeriod);
+
+                _filesToRemoveWindow = filesToRemoveWindow;
+
+                filesToRemoveWindow.OnCancelAction += async () => { _filesToRemoveWindow = null; await _backupServiceStatesManager.UnfrozeService(); };
+                filesToRemoveWindow.OnRemoveAction += RemoveFilesFunc;
+                filesToRemoveWindow.Show();
+                filesToRemoveWindow.Activate();
+
+                async Task RemoveFilesFunc()
+                {
+                    try
+                    {
+                        var result = await _backupServiceStatesManager.RemoveFiles(filesToRemove, backupFolderContent);
+
+                        if (result.IsFail)
+                        {
+                            ShowMessageBoxSafe(result, "Внимание", MessageBoxButton.OK);
+                        }
+                    }
+                    catch (Exception exception)
+                    {
+                        HandleException(exception);
+                    }
+                    finally
+                    {
+                        await _backupServiceStatesManager.UnfrozeService();
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Функция добавления дирректории-исключения или файла-исключения в список
+        /// </summary>
         private void AddBackupExclusionFilesOrDirectoryInternal(bool isForFolder)
         {
             var dialog = new CommonOpenFileDialog
@@ -483,291 +765,14 @@ namespace BackupTool
             }
         }
 
-        private void RemoveBackupExclusionDirectory_ButtonCLick(object sender, RoutedEventArgs e)
-        {
-            var currentItems = DirectoriesOrFilesToExclude.SelectedItems;
-
-            if (currentItems.Count is 0)
-            {
-                MessageBox.Show("Выберите каталог или файл для удаления из списка", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-            else
-            {
-                foreach (var currentItem in currentItems)
-                {
-                    SettingsService.AppSettings.FoldersAndFilesToExclude!.Remove(currentItem.ToString()!);
-                }
-
-                SaveSettingsWithButtonsStateUpdate();
-
-                DirectoriesOrFilesToExclude.Items.Refresh();
-            }
-        }
-
-        private void GetOAuthTokenButtonClick(object sender, RoutedEventArgs e)
-        {
-            ShowAuthenticationWindow(withBackupInitialization: false);
-        }
-
-        private void GetClientIdButtonClick(object sender, RoutedEventArgs e)
-        {
-            string url = "https://oauth.yandex.ru/";
-
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true
-            });
-        }
-
-        private void UseMd5ToCompareFiles_Checkbox_Click(object sender, RoutedEventArgs e)
-        {
-            var isUseMd5ToCompare = UseMd5ToCompareFiles_Checkbox.IsChecked is true;
-
-            SettingsService.AppSettings.UseMd5ToCompare = isUseMd5ToCompare;
-            SettingsService.SaveSettings();
-        }
-
-        private void TryTrackFileRelocation_Checkbox_Click(object sender, RoutedEventArgs e)
-        {
-            var tryTrackFileRelocation = TryTrackFileRelocation_Checkbox.IsChecked is true;
-
-            UseMd5ToCompareFiles_Checkbox.IsEnabled = tryTrackFileRelocation;
-            UseMd5ToCompareFiles_Checkbox.IsChecked = tryTrackFileRelocation && SettingsService.AppSettings.UseMd5ToCompare;
-
-            SettingsService.AppSettings.UseMd5ToCompare = tryTrackFileRelocation && SettingsService.AppSettings.UseMd5ToCompare;
-            SettingsService.AppSettings.TryTrackFileRelocation = tryTrackFileRelocation;
-            SettingsService.SaveSettings();
-        }
-
-        private void ExecuteWithWindows_Checkbox_Click(object sender, RoutedEventArgs e)
-        {
-            var needEnable = ExecuteWithWindows_Checkbox.IsChecked ?? false;
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
-
-            if (needEnable)
-            {
-                string exePath = Environment.ProcessPath!;
-
-                key!.SetValue(_appNameForRegistry, $"\"{exePath}\"");
-            }
-            else
-            {
-                key!.DeleteValue(_appNameForRegistry, false);
-            }
-        }
-
-        private void BackupDaily_Checkbox_Click(object sender, RoutedEventArgs e)
-        {
-            var isBackupWeekly = !BackupEveryDay_Checkbox.IsChecked.HasValue || BackupEveryDay_Checkbox.IsChecked is false;
-
-            SetBackupPeriodInternal(isBackupWeekly);
-        }
-
-        private void BackupWeekly_Checkbox_Click(object sender, RoutedEventArgs e)
-        {
-            var isBackupWeekly = BackupEveryWeek_Checkbox.IsChecked ?? false;
-
-            SetBackupPeriodInternal(isBackupWeekly);
-        }
-
-        private void ClientId_TextBox_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            var text = (sender as TextBox)!.Text;
-
-            SettingsService.AppSettings.ClientId = text;
-
-            GetOauthTokenButton.IsEnabled = text.IsNotEmpty();
-
-            SetExecuteAndStopBackupProcessButtonsState();
-        }
-
-        private void DeviceName_TextBox_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            SettingsService.AppSettings.DeviceName = (sender as TextBox)!.Text;
-
-            SetExecuteAndStopBackupProcessButtonsState();
-        }
-
-        private void MainWindow_Deactivated(object? sender, EventArgs e)
-        {
-            SettingsService.SaveSettings();
-        }
-
-        private void MainWindow_Activated(object? sender, EventArgs e)
-        {
-            SetExecuteAndStopBackupProcessButtonsState();
-        }
-
-        private async void OnClosing(object? sender, CancelEventArgs e)
-        {
-            e.Cancel = true;
-
-            Hide();
-
-            if (_isProcessWasTerminatedUponOpenSettingsWindow)
-            {
-                _isProcessWasTerminatedUponOpenSettingsWindow = false;
-
-                await ExecuteBackupProcess();
-            }
-        }
-
-        private void MainGrid_Loaded(object sender, RoutedEventArgs e)
-        {
-            MainGrid.SizeChanged += MainGrid_SizeChanged;
-            ClipGeometry.Rect = new Rect(0, 0, MainGrid.ActualWidth, MainGrid.ActualHeight);
-        }
-
-        private void MainGrid_SizeChanged(object sender, SizeChangedEventArgs e)
-        {
-            ClipGeometry.Rect = new Rect(0, 0, MainGrid.ActualWidth, MainGrid.ActualHeight);
-        }
-
-        private void ThemeSelector_Combobox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            var record = ThemeSelector_Combobox.SelectedItem as ThemeRecord;
-
-            ThemeManager.Current.ApplicationTheme = record!.ThemeValue;
-            SettingsService.AppSettings.FrontSpecificJson = JsonConvert.SerializeObject(record);
-            SettingsService.SaveSettings();
-        }
-
-        private void AboutButton_Click(object sender, RoutedEventArgs e)
-        {
-            var aboutWindow = new AboutWindow();
-
-            aboutWindow.Show();
-        }
-
-        private void TrayIcon_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
-        {
-            if (e.NewValue is true)
-            {
-                var guid = Guid.NewGuid();
-
-                _refreshOperationGuid = guid;
-
-                Task.Run(() => TrayItemsStateObserver(guid));
-            }
-        }
-
-        #endregion
-
-        #region Логика 
-
-        private async Task ExecuteBackupProcess()
-        {
-            _backupProcessRestorationCancellationTokenSource?.Cancel();
-
-            if (SettingsService.AppSettings.OAuthKey.IsNullOrEmpty())
-            {
-                ShowAuthenticationWindow(withBackupInitialization: true);
-            }
-            else
-            {
-                if (IsProcessInProgress || _isManualRemoveProcessInProgress)
-                {
-                    ShowMessageBoxSafe("Невозможно запустить процесс клонирования при запущенном процессе.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
-                else
-                {
-                    _isBackupProcessInProgress = true;
-
-                    try
-                    {
-                        using (var backupProcessCancellationTokenSource = new CancellationTokenSource())
-                        {
-                            _backupProcessCancellationTokenSource = backupProcessCancellationTokenSource;
-
-                            SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS | ExecutionStateEnum.ES_SYSTEM_REQUIRED);
-
-                            await _backupService.ExecuteBackupProcess(_backupProcessCancellationTokenSource.Token);
-
-                            _dispatcher.Invoke(() => LastBackupDateTrayLabel.Header = $"Дата последнего бэкапа: {SettingsService.AppSettings.LastBackupDate!.Value}");
-                        }
-                    }
-                    catch (Exception exception)
-                    {
-                        HandleException(exception);
-                    }
-                    finally
-                    {
-                        _isBackupProcessInProgress = false;
-
-                        SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS);
-                    }
-                }
-            }
-        }
-
-        private async void OnFoundedFilesToRemove(List<string> filesToRemove, PathRecord? backupFolderContent, bool showWatchPeriod)
-        {
-            _dispatcher.Invoke(() => OnFoundedFilesToRemoveInternal());
-
-            void OnFoundedFilesToRemoveInternal()
-            {
-                _filesToRemoveWindow?.Close();
-
-                var filesToRemoveWindow = new FilesToRemoveWindow(filesToRemove, showWatchPeriod);
-
-                _filesToRemoveWindow = filesToRemoveWindow;
-
-                filesToRemoveWindow.OnCancelAction += () => _filesToRemoveWindow = null;
-                filesToRemoveWindow.OnRemoveAction += RemoveFilesFunc;
-                filesToRemoveWindow.Show();
-
-                async Task RemoveFilesFunc()
-                {
-                    if (IsProcessInProgress || _isManualRemoveProcessInProgress)
-                    {
-                        ShowMessageBoxSafe("Невозможно запустить процесс удаления файлов при запущенном процессе.", "Внимание", MessageBoxButton.OK, MessageBoxImage.Error);
-                    }
-                    else
-                    {
-                        await AbortExecutedProcess("Останавливаем запущенные процессы...");
-
-                        if (showWatchPeriod)
-                            _isRemoveProcessInProgress = true;
-                        else
-                            _isManualRemoveProcessInProgress = true;
-
-                        try
-                        {
-                            _dispatcher.Invoke(() => Hide());
-
-                            using (var backupProcessCancellationTokenSource = new CancellationTokenSource())
-                            {
-                                _backupProcessCancellationTokenSource = backupProcessCancellationTokenSource;
-
-                                SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS | ExecutionStateEnum.ES_SYSTEM_REQUIRED);
-
-                                await _backupService.RemoveFiles(filesToRemove, _backupProcessCancellationTokenSource!.Token, backupFolderContent);
-                            }
-                        }
-                        catch (Exception exception)
-                        {
-                            HandleException(exception);
-                        }
-                        finally
-                        {
-                            SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS);
-
-                            if (showWatchPeriod)
-                                _isRemoveProcessInProgress = false;
-                            else
-                                _isManualRemoveProcessInProgress = false;
-                        }
-                    }
-                }
-            }
-        }
-
+        /// <summary>
+        /// Отображение окна аутентикации
+        /// </summary>
         private void ShowAuthenticationWindow(bool withBackupInitialization)
         {
             if (SettingsService.AppSettings.ClientId is null)
             {
-                Show();
+                ShowWindow();
 
                 MessageBox.Show("ClientId не заполнен. CLientId можно получить создав\nсоответствующий сервис перейдя по ссылке: https://oauth.yandex.ru/", "Заполните ClientId", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
@@ -776,22 +781,27 @@ namespace BackupTool
                 var authWindow = new AuthWindow(SettingsService.AppSettings.ClientId);
 
                 authWindow.OnAuth += withBackupInitialization ? SetTokenAndExecuteBackupProcess : SetOauthToken;
-                authWindow.ClosedWithoutToken += AuthWindow_ClosedWithoutToken; ;
+                authWindow.ClosedWithoutToken += AuthWindow_ClosedWithoutToken;
             }
         }
 
+        /// <summary>
+        /// Установка токена Oauth в настройки
+        /// </summary>
         private void SetOauthToken(string oAuthToken)
         {
             SettingsService.SetOauthKey(oAuthToken);
 
             _dispatcher.Invoke(() => SaveSettingsWithButtonsStateUpdate());
-            Show();
+            ShowWindow();
         }
 
+        /// <summary>
+        /// Установка токена Oauth и запуск процесса клонирования
+        /// </summary>
+        /// <param name="oAuthToken"></param>
         private async void SetTokenAndExecuteBackupProcess(string oAuthToken)
         {
-            _isProcessWasTerminatedUponOpenSettingsWindow = false;
-
             SettingsService.SetOauthKey(oAuthToken);
             SettingsService.SaveSettings();
 
@@ -811,63 +821,59 @@ namespace BackupTool
 
         [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         static extern ExecutionStateEnum SetThreadExecutionState(ExecutionStateEnum esFlags);
+        private static void UnlockFallToSleep() => SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS);
+        private static void PreventFallToSleep() => SetThreadExecutionState(ExecutionStateEnum.ES_CONTINUOUS | ExecutionStateEnum.ES_SYSTEM_REQUIRED);
 
-        private async Task AbortExecutedProcess(string splashText)
+
+        /// <summary>
+        /// Заморозка процесса клонирования (на время открытия окна настроек) c отображение сплеш-скрина до приостановки процесса
+        /// </summary>
+        private async Task FrozeServiceWithSplashscreen(string splashText)
         {
-            if (IsProcessInProgress || _isManualRemoveProcessInProgress || _backupService.IsProcessInProgress)
-            {
-                var splashWindow = new SplashWindow(splashText);
+            var splashWindow = new SplashWindow(splashText);
 
-                splashWindow.Show();
+            splashWindow.Show();
 
-                try
-                {
-                    _backupProcessCancellationTokenSource?.Cancel();
-
-                    while (_backupService.IsProcessInProgress)
-                        await Task.Delay(TimeSpan.FromSeconds(0.1));
-                }
-                catch
-                {
-                    throw;
-                }
-                finally
-                {
-                    splashWindow.Close();
-                }
-            }
-        }
-
-        private async void RestoreBackupProcessInOneHour(CancellationToken cancellationToken)
-        {
             try
             {
-                await Task.Delay(TimeSpan.FromHours(1), cancellationToken);
-
-                _isProcessWasTerminatedUponOpenSettingsWindow = false;
-
-                if (!cancellationToken.IsCancellationRequested)
-                    await _dispatcher.Invoke(async () =>
-                    {
-                        if (!IsProcessInProgress && !_isManualRemoveProcessInProgress)
-                            await ExecuteBackupProcess();
-                    });
-            }
-            catch (TaskCanceledException)
-            {
-                return;
+                await _backupServiceStatesManager.AbortOperationsAndFrozeService();
             }
             catch
             {
                 throw;
             }
-            finally 
+            finally
             {
-                _backupProcessRestorationCancellationTokenSource?.Dispose();
-                _backupProcessRestorationCancellationTokenSource = null;
+                splashWindow.Close();
             }
         }
 
+        /// <summary>
+        /// Остановка процесса клонирования (на время открытия окна настроек) c отображение сплеш-скрина до приостановки процесса
+        /// </summary>
+        private async Task AbortExecutedProcessWithSplashscreen(string splashText)
+        {
+            var splashWindow = new SplashWindow(splashText);
+
+            splashWindow.Show();
+
+            try
+            {
+                await _backupServiceStatesManager.AbortExecutedProcess(isManualAction: true);
+            }
+            catch
+            {
+                throw;
+            }
+            finally
+            {
+                splashWindow.Close();
+            }
+        }
+
+        /// <summary>
+        /// Установка значения элемента-селектора темы оформления
+        /// </summary>
         public void SetThemeSelectorValues()
         {
             var currentValueJson = SettingsService.AppSettings.FrontSpecificJson;
@@ -887,6 +893,9 @@ namespace BackupTool
             ThemeManager.Current.ApplicationTheme = currentValue.ThemeValue;
         }
 
+        /// <summary>
+        /// Установка значения интервала резервного копирования в настройки
+        /// </summary>
         private void SetBackupPeriodInternal(bool isBackupWeekly)
         {
             BackupEveryDay_Checkbox.IsChecked = !isBackupWeekly;
@@ -896,6 +905,9 @@ namespace BackupTool
             SettingsService.SaveSettings();
         }
 
+        /// <summary>
+        /// Поведение при обнаружении отсутствия авторизации
+        /// </summary>
         public void NotAuthorizedBehaviour(bool withBackupInitialization)
         {
             SettingsService.AppSettings.OAuthKey = null;
@@ -904,6 +916,9 @@ namespace BackupTool
             ShowAuthenticationWindow(withBackupInitialization);
         }
 
+        /// <summary>
+        /// Проверка наличия WebView2 фреймворка
+        /// </summary>
         private bool CheckWebView2FrameworkInstalled()
         {
             try
@@ -923,6 +938,9 @@ namespace BackupTool
             }
         }
 
+        /// <summary>
+        /// Отображение главного окна
+        /// </summary>
         private void ShowWindow()
         {
             Show();
@@ -930,6 +948,9 @@ namespace BackupTool
             Activate();
         }
 
+        /// <summary>
+        /// Сохранение настроек с обновлением состояния элементов управления
+        /// </summary>
         private void SaveSettingsWithButtonsStateUpdate()
         {
             SettingsService.SaveSettings();
@@ -937,6 +958,9 @@ namespace BackupTool
             SetExecuteAndStopBackupProcessButtonsState();
         }
 
+        /// <summary>
+        /// Делегат, закрытие окна авторизации без полученного токена Oauth
+        /// </summary>
         private void AuthWindow_ClosedWithoutToken()
         {
             ShowMessageBoxSafe("Не удалось получить токен OAuth. Убедитесь в корректности ClientId, а\nтак же в том, что срок действия разрешений приложения не истёк.", "Ошибка получения токена OAuth", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -944,6 +968,9 @@ namespace BackupTool
             _dispatcher.Invoke(() => ShowWindow());
         }
 
+        /// <summary>
+        /// Проверка наличия настройки автозапуска в реестре
+        /// </summary>
         private static bool GetAutoStartValue()
         {
             using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
@@ -955,6 +982,9 @@ namespace BackupTool
 
         #region Обработка ошибок
 
+        /// <summary>
+        /// Перехват ошибок
+        /// </summary>
         private void App_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs exceptionEvent)
         {
             exceptionEvent.Handled = true;
@@ -962,6 +992,9 @@ namespace BackupTool
             HandleException(exceptionEvent.Exception);
         }
 
+        /// <summary>
+        /// Перехват ошибок
+        /// </summary>
         private void CurrentDomain_UnhandledException(object sender, UnhandledExceptionEventArgs e)
         {
             var exception = e.ExceptionObject as Exception;
@@ -969,6 +1002,9 @@ namespace BackupTool
             HandleException(exception!);
         }
 
+        /// <summary>
+        /// Перехват ошибок
+        /// </summary>
         private void TaskScheduler_UnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs exceptionEvent)
         {
             exceptionEvent.SetObserved();
@@ -976,66 +1012,80 @@ namespace BackupTool
             HandleException(exceptionEvent.Exception);
         }
 
+        /// <summary>
+        /// Обработка ошибок
+        /// </summary>
         private void HandleException(Exception exception)
         {
             _dispatcher.Invoke(() => SetExecuteAndStopBackupProcessButtonsState());
 
-            try
+            if (exception is WorkflowException workflowException)
             {
-                if (exception is WorkflowException workflowException)
+                if (workflowException.ExceptionType is ExceptionTypeEnum.MessageDelivery)
                 {
-                    if (workflowException.ExceptionType is ExceptionTypeEnum.NetworkException)
-                    {
-                        if (IsProcessInProgress)
-                        {
-                            if (_backupProcessRestorationCancellationTokenSource is null)
-                            {
-                                _backupProcessRestorationCancellationTokenSource = new CancellationTokenSource();
+                    ShowMessageBoxSafe(workflowException.Message, "Уведомление", MessageBoxButton.OK, MessageBoxImage.Information);
 
-                                Task.Run(async () => RestoreBackupProcessInOneHour(_backupProcessRestorationCancellationTokenSource.Token));
-
-                                return;
-                            }
-                        }
-                        else
-                        {
-                            ShowMessageBoxSafe($"Не удаётся установить соединение с диском", "Внимание", MessageBoxButton.OK, MessageBoxImage.Information);
-
-                            return;
-                        }
-                    }
-                    else if (workflowException.ExceptionType is ExceptionTypeEnum.NotAuthorized)
-                    {
-                        _dispatcher.Invoke(() => NotAuthorizedBehaviour(withBackupInitialization: IsProcessInProgress));
-
-                        return;
-                    }
-                    else if (workflowException.ExceptionType is ExceptionTypeEnum.MonthlyLimitReachedOrLocked)
-                    {
-                        ShowMessageBoxSafe($"Действие недоступно. Возможные причины:\n-Каталог открыт в веб/мобильном приложении\n-Вы превысили месячный лимит на загрузку файлов\n-Ведутся технические работы", "Внимание", MessageBoxButton.OK, MessageBoxImage.Information);
-
-                        return;
-                    }
-                    else if (workflowException.ExceptionType is ExceptionTypeEnum.InsufficientSpace)
-                    {
-                        ShowMessageBoxSafe($"Закончилось место на диске. Для продолжения освободите место на диске", "Внимание", MessageBoxButton.OK, MessageBoxImage.Information);
-
-                        return;
-                    }
+                    return;
                 }
+                else if (workflowException.ExceptionType is ExceptionTypeEnum.NetworkException)
+                {
+                    _backupServiceStatesManager.ResumeServiceAfterException();
 
-                SettingsService.LogLastException(exception, isFrontException: true);
+                    return;
+                }
+                else if (workflowException.ExceptionType is ExceptionTypeEnum.NotAuthorized)
+                {
+                    _dispatcher.Invoke(() => NotAuthorizedBehaviour(withBackupInitialization: true));
 
-                ShowMessageBoxSafe($"Произошла непредвиденная ошибка.\nВероятно, структура файлов или папок изменилась в процессе клонирования,\nили возникли проблемы с сетью. Полный лог сохранён в config-файле", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+                else if (workflowException.ExceptionType is ExceptionTypeEnum.MonthlyLimitReachedOrLocked)
+                {
+                    ShowMessageBoxSafe($"Действие недоступно. Возможные причины:\n-Каталог открыт в веб/мобильном приложении\n-Вы превысили месячный лимит на загрузку файлов\n-Ведутся технические работы", "Внимание", MessageBoxButton.OK, MessageBoxImage.Information);
+
+                    return;
+                }
+                else if (workflowException.ExceptionType is ExceptionTypeEnum.InsufficientSpace)
+                {
+                    ShowMessageBoxSafe($"Закончилось место на диске. Для продолжения освободите место на диске", "Внимание", MessageBoxButton.OK, MessageBoxImage.Information);
+
+                    return;
+                }
             }
-            finally
+
+            SettingsService.LogLastException(exception, isFrontException: true);
+
+            ShowMessageBoxSafe($"Произошла непредвиденная ошибка.\nВероятно, структура файлов или папок изменилась в процессе клонирования,\nили возникли проблемы с сетью. Полный лог сохранён в config-файле", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+
+        /// <summary>
+        /// Отображение Message-box
+        /// </summary>
+        private void ShowMessageBoxSafe(OperationResult operationResult, string title, MessageBoxButton button)
+        {
+            if (operationResult.EventType is EventTypeEnum.Message)
             {
-                _isBackupProcessInProgress = false;
-                _isRemoveProcessInProgress = false;
-                _isManualRemoveProcessInProgress = false;
+                ShowMessageBoxSafe(operationResult.Message, title, MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else if (operationResult.EventType is EventTypeEnum.Critical)
+            {
+                ShowMessageBoxSafe(operationResult.Message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            else if (operationResult.EventType is EventTypeEnum.Warning)
+            {
+                ShowMessageBoxSafe(operationResult.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else if (operationResult.EventType is EventTypeEnum.WrongSettings)
+            {
+                ShowMessageBoxSafe(operationResult.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+
+                _dispatcher.Invoke(Show);
             }
         }
 
+        /// <summary>
+        /// Отображение Message-box
+        /// </summary>
         private void ShowMessageBoxSafe(string message, string title, MessageBoxButton button, MessageBoxImage icon)
             => _dispatcher.Invoke(() => MessageBox.Show(message, title, button, icon));
 

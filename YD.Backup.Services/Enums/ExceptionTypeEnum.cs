@@ -6,6 +6,7 @@
     public enum ExceptionTypeEnum
     {
         UnknownException,
+        MessageDelivery,
         NotAuthorized,
         NetworkException,
         MonthlyLimitReachedOrLocked,
